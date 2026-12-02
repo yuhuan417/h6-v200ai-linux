@@ -2,7 +2,14 @@
 # sdio-reset.sh — 重绑 WiFi 主控，重新触发 PM3/WL_REG_ON 的 pwrseq。
 # 使用独立 USB 管理通道执行；这会断开 WiFi，不等于物理切断模块的全部供电。
 # 不重绑 eMMC 主控，不用作整板冷启动验证。
+# 用法: sdio-reset.sh [--no-stop] [mmc-dev]
 export LC_ALL=C
+
+NO_STOP=0
+if [ "${1:-}" = "--no-stop" ]; then
+    NO_STOP=1
+    shift
+fi
 
 MMCDEV="${1:-4021000.mmc}"
 DRV=/sys/bus/platform/drivers/sunxi-mmc
@@ -16,15 +23,27 @@ LOG=/var/log/sdio-reset.log
 echo "=== $(date '+%F %T') sdio-reset $MMCDEV ==="
 echo "  重置前: wlan0=$(cat /sys/class/net/wlan0/operstate 2>/dev/null || echo 无) data_error=$(dmesg | grep -c 'data error')"
 
-# 1. 停掉会抢接口的用户态
-systemctl stop wpa_supplicant@wlan0 2>/dev/null
-pkill -f "hostapd .*hostapd.conf" 2>/dev/null
-sleep 1
+# 1. 手工调用时若上层仍在抢接口，先停掉；从 systemd 钩子调用传 --no-stop 避免事务死锁与空等
+if [ "$NO_STOP" = 0 ]; then
+    stopped=0
+    if systemctl is-active --quiet wpa_supplicant@wlan0; then
+        systemctl stop wpa_supplicant@wlan0 2>/dev/null || true
+        stopped=1
+    fi
+    if systemctl is-active --quiet hostapd; then
+        systemctl stop hostapd 2>/dev/null || true
+        stopped=1
+    elif pgrep -x hostapd >/dev/null 2>&1; then
+        pkill -x hostapd 2>/dev/null || true
+        stopped=1
+    fi
+    [ "$stopped" = 1 ] && sleep 1
+fi
 
 # 2. 重绑 WiFi 主控并重新触发 pwrseq
 echo "$MMCDEV" > "$DRV/unbind" 2>/dev/null
 echo "  unbind 完成"
-# 等 SDIO 卡真的消失再 bind（原来固定 sleep 2，白白多等）
+# 等 SDIO 卡真的消失再 bind
 for _ in $(seq 1 20); do
     [ -e /sys/bus/sdio/devices/mmc0:0001:1 ] || break
     sleep 0.1

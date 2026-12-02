@@ -1,0 +1,7 @@
+[Unit]
+Description=V200-AI AP firmware health check
+BindsTo=hostapd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/v200ai-wlan-ctl.sh check-ap

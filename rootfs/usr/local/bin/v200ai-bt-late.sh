@@ -1,13 +1,13 @@
 #!/bin/bash
 # v200ai-bt-late.sh — 等 brcmfmac attach 之后加载蓝牙；补丁会重置芯片 SDIO，随后自愈重绑
 #
-# 次序（2026-11-09 实测）：
-#   1) brcmfmac 由 udev 在开机早期加载并 attach（wlan0 出现）—— 这是后面「重绑能恢复」的前提；
+# 次序（实测）：
+#   1) brcmfmac 由 udev 在开机早期加载并 attach（sys-subsystem-net-devices-wlan0.device 就绪）
+#      —— 这是后面「重绑能恢复」的前提；
 #   2) 这时才 modprobe hci_uart 下 BT 补丁：补丁最后一步启动 BT core，
 #      会把整颗芯片的 SDIO/backplane 一起重置，WL 随即失联（-110）；
 #   3) 立刻 sdio-reset 重绑（驱动 attach 过，这条路径能恢复），再确认 channel 行；
-#   4) AP 由 v200ai-ap.service 在本服务之后拉起。
-#   补丁前不再起 AP：那 5 秒是白等的，AP 贴着补丁必被打死。
+#   4) hostapd.service / wpa_supplicant@wlan0.service / bluetooth.service 由 systemd 排在本服务之后启动。
 set -o pipefail
 export LC_ALL=C
 LOG=/var/log/bt-late-load.log
@@ -32,19 +32,13 @@ wifi_alive() {
     timeout 1 iw dev wlan0 info 2>/dev/null | grep -qE "^[[:space:]]*channel [0-9]"
 }
 
-wait_wlan0() {
-    local i=0
-    while [ $i -lt 300 ]; do
-        [ -e /sys/class/net/wlan0 ] && return 0
-        sleep 0.1; i=$((i+1))
-    done
-    return 1
-}
-
 {
 echo "=== $(date '+%F %T') 延迟加载蓝牙（WL 已 attach 之后） ==="
 
-wait_wlan0 || { echo "  ⚠ 30s 内没有 wlan0（brcmfmac 未 attach）"; exit 1; }
+if [ ! -e /sys/class/net/wlan0 ]; then
+    echo "  ⚠ wlan0 不存在（brcmfmac 未 attach）"
+    exit 1
+fi
 echo "  brcmfmac 已 attach（wlan0 存在）"
 
 if wifi_alive; then
@@ -69,7 +63,7 @@ if wifi_alive; then
     echo "  BT 补丁后控制通道仍正常（本次未触发重置）"
 else
     echo "  BT 补丁后控制通道失效（已知行为），重绑 WiFi"
-    /usr/local/bin/sdio-reset.sh >/dev/null 2>&1
+    /usr/local/bin/sdio-reset.sh --no-stop >/dev/null 2>&1
     for _ in 1 2 3 4 5; do
         wifi_alive && break
         sleep 1

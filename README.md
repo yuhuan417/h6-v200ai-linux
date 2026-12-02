@@ -40,13 +40,13 @@ AP 客户端由 NAT 共享这条链路。
 ```sh
 ssh root@192.168.60.1
 wifi-mode.sh status
-wifi-mode.sh ap
-wifi-mode.sh sta
-wifi-mode.sh boot-mode sta    # 开机首选模式；ap|sta 手工切换不改它
-bt-tether.sh                  # 建蓝牙 PAN 上行（需 /etc/v200ai-bt-tether.conf）
+wifi-mode.sh ap                # 等价于 systemctl start hostapd
+wifi-mode.sh sta               # 等价于 systemctl start wpa_supplicant@wlan0
+wifi-mode.sh boot-mode sta     # 切换开机默认（通过 systemctl enable/disable）
+systemctl start v200ai-bt-pan  # 单次建蓝牙 PAN 上行（或 enable --now v200ai-bt-pan.timer）
 ```
 
-开机首选模式记在 `/etc/v200ai-wifi-mode`，首选失败会回退另一种。
+WiFi 模式由 `hostapd.service` 与 `wpa_supplicant@wlan0.service` 原生互斥管理（默认 `enable hostapd.service`，失败时通过 `OnFailure=` 自动回退另一种模式）。
 
 源码快照中的 AP 密码 `v200ai1234` 是公开的开发默认值。部署到其他网络时设置自己的配置；
 STA 凭据、SSH 密钥、蓝牙配对记录和完整镜像均不在仓库中。

@@ -1,0 +1,9 @@
+[Unit]
+Description=V200-AI AP firmware health check timer
+BindsTo=hostapd.service
+After=hostapd.service
+
+[Timer]
+OnActiveSec=30s
+OnUnitInactiveSec=30s
+AccuracySec=5s

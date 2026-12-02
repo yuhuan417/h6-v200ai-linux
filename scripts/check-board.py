@@ -38,7 +38,7 @@ cat /sys/class/thermal/thermal_zone1/temp
 cat /sys/class/thermal/cooling_device0/cur_state
 cat /sys/kernel/debug/mmc0/ios
 cat /sys/kernel/debug/mmc0/err_stats
-systemctl is-active v200ai-ap.service v200ai-bt-late.service usbgadget.service
+systemctl is-active hostapd.service dnsmasq.service v200ai-bt-late.service usbgadget.service
 systemctl --failed --no-pager
 systemd-analyze
 '''

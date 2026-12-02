@@ -1,5 +1,6 @@
 [Match]
 Name=wlan0
+WLANInterfaceType=station
 
 [Network]
 DHCP=yes

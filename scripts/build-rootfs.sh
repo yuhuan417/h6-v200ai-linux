@@ -93,7 +93,7 @@ rm -rf "$MNT/rootfs"
 chown -R 0:0 "$MNT/etc/modules-load.d" "$MNT/etc/modprobe.d" "$MNT/etc/systemd" \
     "$MNT/etc/hostapd" "$MNT/etc/dnsmasq.d" "$MNT/etc/network" \
     "$MNT/etc/wpa_supplicant" "$MNT/etc/default" "$MNT/usr/local/bin" \
-    "$MNT/etc/v200ai-wifi-mode" "$MNT/etc/v200ai-bt-tether.conf.example"
+    "$MNT/etc/v200ai-bt-tether.conf.example"
 find "$MNT/usr/local/bin" -name '*.sh' -exec chmod 755 {} +
 find "$MNT/etc/systemd" "$MNT/etc/modprobe.d" "$MNT/etc/modules-load.d" \
     "$MNT/etc/hostapd" "$MNT/etc/dnsmasq.d" "$MNT/etc/network" \
@@ -118,17 +118,17 @@ echo v200ai > "$MNT/etc/hostname"
 printf '127.0.0.1\tlocalhost\n127.0.1.1\tv200ai\n' > "$MNT/etc/hosts"
 
 for unit in ssh.service systemd-networkd.service networking.service \
-            bluetooth.service usbgadget.service v200ai-ap.service \
+            bluetooth.service usbgadget.service hostapd.service \
             v200ai-bt-late.service v200ai-growroot.service v200ai-latch.service \
             serial-getty@ttyGS0.service; do
     systemctl --root="$MNT" enable "$unit" >/dev/null
 done
-# v200ai-bt-tether is capability only: never enabled at boot.
-rm -f "$MNT/etc/systemd/system/multi-user.target.wants/v200ai-bt-tether.service"
-# hostapd/dnsmasq/wpa_supplicant ship enabled by their packages, but wifi-mode.sh
-# starts them itself with the board configuration; leaving the package units
-# enabled would race with it (and hostapd has no DAEMON_CONF).
-for unit in hostapd.service dnsmasq.service wpa_supplicant.service; do
+# v200ai-bt-pan.timer is capability only: never enabled at boot.
+rm -f "$MNT/etc/systemd/system/multi-user.target.wants/v200ai-bt-pan.timer"
+# dnsmasq is pulled in via hostapd.service's Wants= + BindsTo=;
+# wpa_supplicant.service (generic D-Bus unit) must stay disabled so it never
+# races with hostapd.service or wpa_supplicant@wlan0.service.
+for unit in dnsmasq.service wpa_supplicant.service wpa_supplicant@wlan0.service; do
     systemctl --root="$MNT" disable "$unit" >/dev/null 2>&1 || true
     rm -f "$MNT/etc/systemd/system/multi-user.target.wants/$unit"
 done

@@ -274,11 +274,11 @@ sudo scripts/build-rootfs.sh -s 3072 -o dist/rootfs.img
    会白加约 330 MB 模块和 initrd);脚本装完断言 `/lib/modules` 只有一个 `6.1.0-54-arm64`;
 4. 覆盖 `rootfs/`(配置、脚本、systemd 单元);
 5. 安装 `firmware/` 三个 BCM4335 固件并建 `custom,h6-v200ai` 别名链接;
-6. 写 `fstab`(`root=…-02`、`/boot/firmware=…-01`),启用 `usbgadget`、`v200ai-ap`、
+6. 写 `fstab`(`root=…-02`、`/boot/firmware=…-01`),启用 `usbgadget`、`hostapd`、
    `v200ai-bt-late`、`v200ai-growroot`、`v200ai-latch`、`serial-getty@ttyGS0`、`ssh`、
-   `networkd`、`bluetooth`;`v200ai-bt-tether` 只保留能力、不 enable;
-   `hostapd`/`dnsmasq`/`wpa_supplicant` 三个 unit 只删开机自启链接(单元保留,运行时由
-   `wifi-mode.sh` 按模式启动,原因见 6.1.4);
+   `networkd`、`bluetooth`;`v200ai-bt-pan.timer` 只保留能力、不 enable;
+   `dnsmasq` 随 `hostapd` 的 `Wants=`/`BindsTo=` 按需启停,`wpa_supplicant.service`
+   与 `wpa_supplicant@wlan0.service` 默认不 enable(原因见 6.1.4);
 7. 生成 locale:`apt-get install locales` → 写 `/etc/locale.gen` → `locale-gen` →
    写 `/etc/default/locale` 为 `LANG=C.UTF-8`。**保留 `locales` 包不要 purge**:
    bookworm 的 postrm 在 purge 时会连 `/usr/lib/locale/` 下生成的数据一起删掉
@@ -334,7 +334,7 @@ powershell -ExecutionPolicy Bypass -File tools\flash-part.ps1 `
 | `lsblk /dev/mmcblk1` | p1 128M `/boot/firmware`,p2 7G `/` |
 | `df -h /` | 约 6.9G,`v200ai-growroot` 已把文件系统扩到分区满尺寸 |
 | `/var/lib/v200ai-growroot.done` | 存在(扩容成功后才会写) |
-| `systemctl is-active v200ai-ap v200ai-bt-late v200ai-latch usbgadget` | 全部 `active` |
+| `systemctl is-active hostapd dnsmasq v200ai-bt-late v200ai-latch usbgadget` | 全部 `active` |
 | `iw dev wlan0 info` | `ssid v200ai`、`type AP`、`channel 149 (5745 MHz), width: 80 MHz` |
 | `hciconfig hci0` | `Bus: UART`、`UP RUNNING`;BD Address 是本地管理地址(`02:…`) |
 | `cat /sys/class/net/wlan0/address` | 芯片 OTP 地址(如 `5c:f8:a1:…`) |
@@ -388,26 +388,24 @@ SDIO 主机侧仍认为卡已初始化,卡侧状态已经变了。实测四种�
 | T0 | brcmfmac 由 **udev** 按 modalias 自动加载(不是 `modules-load.d`),固件取 `brcmfmac4335-sdio.custom,h6-v200ai.bin` + `.txt`;SDIO 4-bit / SD-HS / 50 MHz | udev + 内核 | dmesg `brcmf_fw_alloc_request: using brcm/brcmfmac4335-sdio`、`Firmware: BCM4335/1 … 6.30.171.24.64` |
 | T0+约 60–72 s | `wlan0` 出现,phy 被标 self-managed(country 99) | 同上 | `ls /sys/class/net/wlan0` |
 | T1 | `usbgadget.service` 建 ACM+NCM,管理通道 `192.168.60.1` 先就绪(后续所有恢复的前提) | `After=systemd-modules-load local-fs` | `ip -4 addr show usb0` |
-| T2 | `v200ai-bt-late.service` → `v200ai-bt-late.sh` 等 `wlan0` | 脚本 | 日志 `brcmfmac 已 attach` |
+| T2 | `v200ai-bt-late.service` 等 `sys-subsystem-net-devices-wlan0.device` 就绪后运行 `v200ai-bt-late.sh` | systemd `.device` | 日志 `brcmfmac 已 attach` |
 | T2 | 判活:`timeout 1 iw dev wlan0 info \| grep -E '^\s*channel [0-9]'` | 脚本 | 卡死时 `iw` 退出码仍是 0,**必须看输出内容** |
 | T2 | `modprobe hci_uart`(`v200ai_speed=1500000`):115200 下载 HCD,完成后切 1.5 Mbps 8N2 并**等 50 ms** | 内核 btbcm + 补丁 | dmesg `Patch` → `build 0353` |
 | T2 | `hciconfig hci0 up`,等 `UP RUNNING` | 脚本 | 日志 `hci0 已 UP RUNNING` |
-| T2 | 补丁后 WiFi 通常已失联 → `sdio-reset.sh` 重绑,再等 channel 行回来 | 脚本 | 日志 `重绑后控制通道已恢复` |
-| T3 | `v200ai-ap.service` → `v200ai-wifi-boot.sh` 等 `wlan0`,读 `/etc/v200ai-wifi-mode`(`ap`/`sta`,缺省 `ap`),首选失败回退另一种 | `After=v200ai-bt-late` | 日志 `[wifi-boot] ap ready` |
-| T3 | `wifi-mode.sh ap`:置 `ip_forward` → 停 STA → `ip link down` → `iw set type __ap` → 写 hostapd/dnsmasq 配置 → `hostapd -B` → 轮询 `hostapd_cli status` 到 `state=ENABLED` → 起 dnsmasq → 等 `192.168.50.1` | 脚本 | `ssid v200ai`、`channel 149 (5745 MHz), width: 80 MHz` |
-| T4 | `v200ai-bt-tether.service` 默认不启用,只保留"AP 守护 + iPhone PAN 重连"能力 | — | — |
+| T2 | 补丁后 WiFi 通常已失联 → `sdio-reset.sh --no-stop` 重绑,再等 channel 行回来 | 脚本 | 日志 `重绑后控制通道已恢复` |
+| T3 | `hostapd.service`(默认 `enabled`,通过 `drop-in` 前台托管):`prep-ap` → `hostapd /etc/hostapd/hostapd.conf` → `ready-ap` 等 `state=ENABLED` 并 `networkctl reconfigure wlan0` → `25-wlan0-ap.network` 配 `192.168.50.1/24` + `IPForward` + `IPMasquerade` → `Wants=` 拉起 `dnsmasq.service` 与 `v200ai-ap-watchdog.timer`;连续失败经 `OnFailure=` 回退 `wpa_supplicant@wlan0.service` | `After=v200ai-bt-late` | `ssid v200ai`、`channel 149 (5745 MHz), width: 80 MHz` |
+| T4 | `v200ai-bt-pan.timer` 默认不启用,启用后每 20 s 在 `bnep0` 缺失时触发 `v200ai-bt-pan.service` 连接 iPhone PAN(`25-bnep0.network` 自动 DHCP) | — | — |
 
-脚本里的等待上限都是设计值,不要随手改大改小:等 `wlan0` 30 s(bt-late)/120 s(wifi-boot)、
-等 `build 0353` 30 s、等 `hci0 UP RUNNING` 20 s、重绑后等 channel 5×1 s、判活单次超时 1 s。
+脚本里的等待上限都是设计值,不要随手改大改小:等 `build 0353` 30 s、等 `hci0 UP RUNNING` 20 s、
+重绑后等 channel 5×1 s、判活单次超时 1–2 s、hostapd 停机超时 `TimeoutStopSec=3`。
 
 #### 6.1.3 五条不可更改的不变量
 
 1. **BT 不能在 WiFi attach 之前加载**:`/etc/modprobe.d/zz-bt-late.conf` 里 `blacklist hci_uart`,
-   由 bt-late 服务显式 `modprobe`;
+   由 `v200ai-bt-late.service` 在 `sys-subsystem-net-devices-wlan0.device` 就绪后显式 `modprobe`;
 2. **brcmfmac 不能在 BT 补丁之后再 probe**:否则 `backplane type 15` / `-19`,只能整板断电;
-3. **AP 必须在 bt-late 之后启动**:`v200ai-ap.service` 的 `After=v200ai-bt-late`,否则补丁把 AP 打死;
-4. **ap 与 bt-late 不能互相 After**:只允许 bt-late 写 `Before=v200ai-ap`;互相依赖会成环,
-   启动自锁到 `TimeoutStartSec`;
+3. **WiFi 上层服务必须在 bt-late 之后启动**:`hostapd.service` 与 `wpa_supplicant@wlan0.service` 均 `After=v200ai-bt-late.service`,否则补丁把 AP 打死;
+4. **不要形成 ordering cycle**:`v200ai-bt-late.service` 写 `Before=hostapd.service wpa_supplicant@wlan0.service bluetooth.service`;`hostapd.service` 顺应原包 `network.target` 顺序写 `After=wpa_supplicant@wlan0.service`(不要反向写);
 5. **`sdio-reset.sh` 是对 `4021000.mmc` 做 unbind/bind 重新触发 pwrseq**,不等于物理断电,
    不能当冷启动验证。
 
@@ -417,19 +415,11 @@ SDIO 主机侧仍认为卡已初始化,卡侧状态已经变了。实测四种�
 - `options hci_uart v200ai_speed=1500000`:保证下载前不提前切速;**切速后的 50 ms 等待不能删**;
 - `cmac`、`jitterentropy_rng`、`drbg` 必须早于 bluetooth 加载(ECDH p256 自检、BLE 安全配对);
 - WiFi 判活只看 `channel` 行——固件卡死时 `iw` 仍返回 0;
-- AP 模式下 dnsmasq 必须 `dhcp-host=<wlan0 自身 MAC>,ignore`,否则 networkd 会向自己的
-  dnsmasq 租地址、把 `192.168.50.1` 顶掉;
-- STA 模式重绑或从 AP 切过来后必须 `networkctl reconfigure wlan0`,networkd 不会自己重试 DHCP;
-- **这三个守护进程由 `wifi-mode.sh` 独占控制,不要 `enable`(不要开机自启)**,但它们在运行时
-  都要用,只是由脚本按当前模式按需启动:
-  - `dnsmasq`:AP 模式下脚本 `systemctl start --no-block dnsmasq`(单元保留,只是不 enable);
-  - `wpa_supplicant`:STA 模式下启动**模板实例** `wpa_supplicant@wlan0`(读
-    `/etc/wpa_supplicant/wpa_supplicant-wlan0.conf`),不是通用的 `wpa_supplicant.service`;
-  - `hostapd`:脚本直接 `hostapd -B /etc/hostapd/hostapd.conf` 启动进程,绕过单元。
-  为什么不能 enable:hostapd 开机启动时 wlan0 还没出现(要 60–72 s),STA 模式下还会和
-  wpa_supplicant 抢接口;dnsmasq 开机启动时 `/etc/dnsmasq.d/v200ai-ap.conf` 还没生成;
-  通用 `wpa_supplicant.service` 会和 `@wlan0` 实例抢同一张卡。
-  `build-rootfs.sh` 去掉的只是这三个 unit 的 `multi-user.target.wants` 链接,单元文件本身保留。
+- `systemd-networkd` 通过 `WLANInterfaceType=ap`（`25-wlan0-ap.network`）与 `WLANInterfaceType=station`（`25-wlan0-sta.network`）按模式分流，彻底消除 AP 模式下向自身 dnsmasq 请求 DHCP 的冲突；但 systemd 252 变更接口模式后需要 `networkctl reconfigure wlan0` 触发重匹配；
+- 三个守护进程的 systemd 原生编排方式：
+  - `hostapd.service`（默认 `enabled`）：通过 `hostapd.service.d/v200ai.conf` 改为前台 `Type=exec` 托管，配 `TimeoutStopSec=3`、`RuntimeDirectory=hostapd`、`ExecStopPost` 关机切回 `managed`，并与 `wpa_supplicant@wlan0.service` 互相 `Conflicts=`；
+  - `dnsmasq.service`（保持 `disabled`）：通过 `dnsmasq.service.d/v200ai.conf` 设 `BindsTo=hostapd.service`、`After=hostapd.service`，由 `hostapd.service` 的 `Wants=` 自动跟随启停；
+  - `wpa_supplicant.service`（通用 D-Bus 单元，保持 `disabled`）：避免与模板实例 `wpa_supplicant@wlan0.service` 抢同一张卡；切换开机默认模式只需在 `hostapd.service` 与 `wpa_supplicant@wlan0.service` 之间 `enable`/`disable`。
 
 ### 6.2 CPU 频率与温控
 
