@@ -367,19 +367,25 @@ STA 凭据、没有蓝牙配对记录,ssh 需要自行放公钥或设密码。
 
 #### 6.1.1 硬件事实
 
-BCM4335 是 combo:WL 与 BT 是两个 core,但共享 PMU 和时钟请求。BT 补丁(HCD)下载的
-最后一步是把 BT core 从 RAM 里启动,这一步会**把整颗芯片的 SDIO/backplane 一起重置**——
-SDIO 主机侧仍认为卡已初始化,卡侧状态已经变了。实测四种场景:
+BCM4335 是 combo:WL 与 BT 是两个 core,但共享 PMU、常电域与时钟请求。实测已把现象彻底拆成**两层独立根因**:
+
+1. **冷上电一次性 PMU/SDIO 跳变(芯片/HCD 级)**:`BCM4335A0.hcd` 在 `0x002165c3`(TLV `0xC0`)里写了 45 项寄存器(含多组 `0x0031xxxx`/`0x0032xxxx` 共享 PMU/GCI 寄存器),并在最后通过 `0xfc4e` Launch RAM 启动 BT core。
+   - 若冷上电时 **WiFi 从未先 attach 过**就先跑完 BT 补丁,芯片的常电域会被锁进 `CMD53 RD DTO`(`CMD52` 与 `CHIPCLKCSR ALP_AVAIL=1` 均正常,但首个 `CMD53` 读 `0x18000000` 340 ms 无数据超时 → 读回 `0xffffffff` → `chip backplane type 15 is not supported`),**连同时拉低 `WL_REG_ON (PM3)` 与 `BT_REG_ON (PM4)` 1 秒(实测已把 BT 复位回 ROM `build 0000`)都无法清除**,只能整板断电。
+   - 若冷上电 **WiFi 先 attach**,再首次执行 `0xfc4e`,即使 `hostapd` 尚未启动且已禁用 `0xfc27`,首次 `0xfc4e` 仍会扰乱已有 SDIO 会话(下一次 `CMD53` 报 `RD DTO`),必须做**一次** `sdio-reset` 重新初始化 SDIO。
+   - 越过冷上电这一次 `sdio-reset` 后,只要禁用 `0xfc27`,后续即使 `wlan0` 处于 `down`/10 s 深度休眠态再完整断电重载 `hci_uart`,SDIO `data error` 增量也为 **0**。
+2. **运行态 BT UART LPM 睡眠打死闲置 WiFi SDIO(驱动级)**:上游 `hci_bcm` 会在 `bcm_setup()` 里注册 `host_wake` IRQ 并下发 VSC `0xfc27`(BT UART sleep)。一旦 `wlan0` 处于 `down`/闲置状态(例如 AP↔STA 切换或无活动进入 SDIO 睡眠),BT 进入 LPM 睡眠约 2 s 内即 100% 触发 `sunxi-mmc: data error` + `brcmf_sdio_dpc: failed backplane access over SDIO`。通过 `hci_uart.v200ai_no_sleep=1` 跳过 `bcm_request_irq()` 与 `0xfc27` 后该问题彻底消除。
+
+实测五种场景:
 
 | 场景 | 结果 |
 | --- | --- |
-| WL 固件已跑(AP 或已关联)+ 下补丁 | WL 立即不应答(`-110`);hostapd 仍报 ENABLED、日志无 auth 帧 |
-| 补丁之后才 `modprobe brcmfmac` | `brcmf_chip_recognition: chip backplane type 15 is not supported`,probe `-19` |
-| 补丁之后重绑 SDIO 再加载 WL | 仍 `backplane type 15`,连试 5 次、跨 60 s 都失败 |
-| WL 先成功 probe → 补丁 → 彻底重绑 | 恢复并长期稳定(曾连续 980 s 无超时) |
+| WL 固件已跑(AP 或已关联)+ 首次冷态下补丁 | WL 失联(`rxctl timeout` / `-110`);hostapd 仍报 ENABLED、日志无 auth 帧 |
+| 补丁之后才 `modprobe brcmfmac`(即使禁 `0xfc27`) | `sunxi-mmc: smc 0 err, cmd 53, RD DTO !!` → `backplane type 15`,probe `-19` |
+| 补丁之后重绑 SDIO 或同时拉低 `PM3+PM4` 1 s 再加载 WL | 仍 `cmd 53, RD DTO` / `backplane type 15`,必须整板物理断电 |
+| WL 先成功 probe → 补丁 → 一次 `sdio-reset` | 恢复并长期稳定(之后在 `v200ai_no_sleep=1` 下再次重载 `hci_uart` 亦 0 错误) |
+| 已重绑后,`wlan0` 闲置 + 未禁 `0xfc27`(`v200ai_no_sleep=0`) | ~2 s 后必现 `data error` + `failed backplane access over SDIO`;加 `v200ai_no_sleep=1` 后 0 错误 |
 
-结论:**能恢复的只有"驱动曾 attach 过 → 下补丁 → 彻底重绑"这一条路径**,也就是
-`v200ai-bt-late.sh` 做的事。
+结论:**冷上电必须走"WiFi 先 attach → BT 下补丁 → 一次 `sdio-reset`"(由 `v200ai-bt-late.sh` 固化),运行态必须配 `v200ai_no_sleep=1` 禁用 `0xfc27`**。
 
 #### 6.1.2 时间线(开机到 AP)
 
@@ -390,10 +396,10 @@ SDIO 主机侧仍认为卡已初始化,卡侧状态已经变了。实测四种�
 | T1 | `usbgadget.service` 建 ACM+NCM,管理通道 `192.168.60.1` 先就绪(后续所有恢复的前提) | `After=systemd-modules-load local-fs` | `ip -4 addr show usb0` |
 | T2 | `v200ai-bt-late.service` 等 `sys-subsystem-net-devices-wlan0.device` 就绪后运行 `v200ai-bt-late.sh` | systemd `.device` | 日志 `brcmfmac 已 attach` |
 | T2 | 判活:`timeout 1 iw dev wlan0 info \| grep -E '^\s*channel [0-9]'` | 脚本 | 卡死时 `iw` 退出码仍是 0,**必须看输出内容** |
-| T2 | `modprobe hci_uart`(`v200ai_speed=1500000`):115200 下载 HCD,完成后切 1.5 Mbps 8N2 并**等 50 ms** | 内核 btbcm + 补丁 | dmesg `Patch` → `build 0353` |
+| T2 | `modprobe hci_uart`(`v200ai_speed=1500000 v200ai_no_sleep=1`):115200 下载 HCD,完成后切 1.5 Mbps 8N2 并**等 50 ms**,跳过 `0xfc27` BT LPM 睡眠 | 内核 btbcm + 补丁 | dmesg `Patch` → `build 0353` → `BT sleep (0xfc27) disabled` |
 | T2 | `hciconfig hci0 up`,等 `UP RUNNING` | 脚本 | 日志 `hci0 已 UP RUNNING` |
 | T2 | 补丁后 WiFi 通常已失联 → `sdio-reset.sh --no-stop` 重绑,再等 channel 行回来 | 脚本 | 日志 `重绑后控制通道已恢复` |
-| T3 | `hostapd.service`(默认 `enabled`,通过 `drop-in` 前台托管):`prep-ap` → `hostapd /etc/hostapd/hostapd.conf` → `ready-ap` 等 `state=ENABLED` 并 `networkctl reconfigure wlan0` → `25-wlan0-ap.network` 配 `192.168.50.1/24` + `IPForward` + `IPMasquerade` → `Wants=` 拉起 `dnsmasq.service` 与 `v200ai-ap-watchdog.timer`;连续失败经 `OnFailure=` 回退 `wpa_supplicant@wlan0.service` | `After=v200ai-bt-late` | `ssid v200ai`、`channel 149 (5745 MHz), width: 80 MHz` |
+| T3 | `hostapd.service`(默认 `enabled`,通过 `drop-in` 前台托管):`prep-ap` → `hostapd /etc/hostapd/hostapd.conf` → `ready-ap` 等 `state=ENABLED` 并 `networkctl reconfigure wlan0` → `25-wlan0-ap.network` 配 `192.168.50.1/24` + `IPForward` + `IPMasquerade` → `Wants=` 拉起 `dnsmasq.service` 与 `v200ai-ap-watchdog.timer`;异常由 `Restart=on-failure` + `prep-ap` 自愈(不配置 `OnFailure=wpa_supplicant@wlan0.service`,避免无 STA 配置时残留 failed 单元或误切模式) | `After=v200ai-bt-late` | `ssid v200ai`、`channel 149 (5745 MHz), width: 80 MHz` |
 | T4 | `v200ai-bt-pan.timer` 默认不启用,启用后每 20 s 在 `bnep0` 缺失时触发 `v200ai-bt-pan.service` 连接 iPhone PAN(`25-bnep0.network` 自动 DHCP) | — | — |
 
 脚本里的等待上限都是设计值,不要随手改大改小:等 `build 0353` 30 s、等 `hci0 UP RUNNING` 20 s、
@@ -412,7 +418,7 @@ SDIO 主机侧仍认为卡已初始化,卡侧状态已经变了。实测四种�
 #### 6.1.4 其它必须保持的细节
 
 - `blacklist btsdio`:它会绑 SDIO function 3 造"幽灵 hci0",`hciconfig hci0 up` 会把 WiFi 搞崩;
-- `options hci_uart v200ai_speed=1500000`:保证下载前不提前切速;**切速后的 50 ms 等待不能删**;
+- `options hci_uart v200ai_speed=1500000 v200ai_no_sleep=1`:保证下载前不提前切速、**切速后的 50 ms 等待不能删**,并禁用 `0xfc27` BT UART LPM 睡眠避免运行态打死闲置 WiFi SDIO;
 - `cmac`、`jitterentropy_rng`、`drbg` 必须早于 bluetooth 加载(ECDH p256 自检、BLE 安全配对);
 - WiFi 判活只看 `channel` 行——固件卡死时 `iw` 仍返回 0;
 - `systemd-networkd` 通过 `WLANInterfaceType=ap`（`25-wlan0-ap.network`）与 `WLANInterfaceType=station`（`25-wlan0-sta.network`）按模式分流，彻底消除 AP 模式下向自身 dnsmasq 请求 DHCP 的冲突；但 systemd 252 变更接口模式后需要 `networkctl reconfigure wlan0` 触发重匹配；

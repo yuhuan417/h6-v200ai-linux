@@ -113,8 +113,9 @@ for p2ums, guard, fail, boot_fail, wanted in [
     assert ('GUARD_CREATED' in lines) == ('GUARD_CREATED' in wanted), lines
     assert ('P2UMS_CLEARED' in lines) == ('P2UMS_CLEARED' in wanted), lines
 uart = (root / 'kernel/bluetooth/hci_bcm.c').read_text()
-assert 'msleep(50)' in uart and 'v200ai_speed' in uart
-assert 'v200ai_speed=1500000' in (root / 'rootfs/etc/modprobe.d/v200ai-bt-baud.conf').read_text()
+assert 'msleep(50)' in uart and 'v200ai_speed' in uart and 'v200ai_no_sleep' in uart
+bt_conf = (root / 'rootfs/etc/modprobe.d/v200ai-bt-baud.conf').read_text()
+assert 'v200ai_speed=1500000' in bt_conf and 'v200ai_no_sleep=1' in bt_conf
 # CPU 温控默认能力：源码、加载顺序与内核选项三者必须同时成立。
 assert 'obj-m := v200ai_cpufreq.o' in (root / 'kernel/cpufreq/Makefile').read_text()
 cooling = (root / 'kernel/cpufreq/v200ai_cpufreq.c').read_text()

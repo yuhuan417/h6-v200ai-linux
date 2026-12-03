@@ -4,7 +4,7 @@
   "/lib/firmware/brcm/brcmfmac4335-sdio.txt": "d3a354690b7c5d7888b7db499b66885c9fa86884ebd678c9ebfe2adcb4155e05",
   "/lib/modules/6.1.0-54-arm64/extra/v200ai_cpufreq.ko": "36850bfd2bd9dba4deb4df882732585b66b668859738442d163129f332911ee2",
   "/lib/modules/6.1.0-54-arm64/kernel/drivers/bluetooth/btbcm.ko": "cc447078acae6d027dff7ca9e695c7d6925121b9f0569a665f0476cb6035547b",
-  "/lib/modules/6.1.0-54-arm64/kernel/drivers/bluetooth/hci_uart.ko": "ead017113c69de841ffdcaf5115c537689bcb7ef7a937c21bf953fc1ac85d551",
+  "/lib/modules/6.1.0-54-arm64/kernel/drivers/bluetooth/hci_uart.ko": "20c11a4f7df7bdb11515d947a38bd571643f1c7928a5fe11cf653906605ab0b9",
   "/lib/modules/6.1.0-54-arm64/kernel/drivers/iommu/sun50i-iommu.ko": "e3b15a22a68ceede4030f148353ec1ae39054bdd4a426c0a701b62bd83037ccd",
   "/lib/modules/6.1.0-54-arm64/kernel/drivers/net/mii.ko": "7b558b4fedd3e618246ac6e14df7a4544b4f15d6745ecadc1b332286ae149404",
   "/lib/modules/6.1.0-54-arm64/kernel/drivers/net/usb/cdc_ether.ko": "1215cf3c4420b143d523e35bdcfc3cccbe131c0974e0af43b8ba23115f54d931",

@@ -21,7 +21,7 @@
 
 - Linux `model="H6 V200-AI"`，首个 compatible=`custom,h6-v200ai`。
 - SDIO 50 MHz 单沿、4-bit、原 sunxi-mmc；eMMC 52 MHz。
-- 蓝牙 AP 就绪后加载，参数 `v200ai_speed=1500000`，切速后等待 50 ms，8N2。
+- 蓝牙 AP 就绪后加载，参数 `v200ai_speed=1500000 v200ai_no_sleep=1`，切速后等待 50 ms，8N2，禁用 `0xfc27` BT LPM 睡眠。
 - 保留 RNG、cmac、IOMMU、USB3 PHY、视频依赖及其加载顺序。
 - 保留 CPU 温控默认能力：`sun8i_thermal` → `v200ai_cpufreq` 的加载顺序，阈值只在 DTB，
   模块只降频不调压；不得为提频去掉上限或启用依赖 PMIC 的 DVFS。

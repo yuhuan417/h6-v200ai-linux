@@ -646,6 +646,15 @@ static unsigned int bcm_v200ai_speed;
 module_param_named(v200ai_speed, bcm_v200ai_speed, uint, 0644);
 MODULE_PARM_DESC(v200ai_speed, "V200-AI: override HCI UART operational speed (0 = use DT max-speed)");
 
+/*
+ * V200-AI: BCM4335 BT UART LPM sleep (VSC 0xfc27) drops the shared PMU into a
+ * low-power state that kills idle WiFi SDIO within ~2 s (sunxi-mmc data error
+ * / failed backplane access). Disabling 0xfc27 keeps runtime BT+WiFi stable.
+ */
+static bool bcm_v200ai_no_sleep;
+module_param_named(v200ai_no_sleep, bcm_v200ai_no_sleep, bool, 0644);
+MODULE_PARM_DESC(v200ai_no_sleep, "V200-AI: skip host_wake IRQ and 0xfc27 BT sleep VSC");
+
 static int bcm_setup(struct hci_uart *hu)
 {
 	struct bcm_data *bcm = hu->priv;
@@ -751,8 +760,11 @@ static int bcm_setup(struct hci_uart *hu)
 	 */
 	set_bit(HCI_QUIRK_USE_BDADDR_PROPERTY, &hu->hdev->quirks);
 
-	if (!bcm_request_irq(bcm))
+	if (bcm_v200ai_no_sleep) {
+		bt_dev_info(hu->hdev, "V200-AI: BT sleep (0xfc27) disabled");
+	} else if (!bcm_request_irq(bcm)) {
 		err = bcm_setup_sleep(hu);
+	}
 
 	return err;
 }

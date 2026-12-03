@@ -15,6 +15,7 @@ hostapd_cli -p /run/hostapd -i wlan0 status | grep -q '^state=ENABLED$'
 hciconfig hci0
 hciconfig hci0 | grep -q 'UP RUNNING'
 test "$(cat /sys/module/hci_uart/parameters/v200ai_speed)" = 1500000
+test "$(cat /sys/module/hci_uart/parameters/v200ai_no_sleep)" = Y
 test -c /dev/video0
 test -d /sys/module/sun8i_thermal
 test -d /sys/module/v200ai_cpufreq

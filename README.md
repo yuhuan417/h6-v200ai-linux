@@ -46,7 +46,7 @@ wifi-mode.sh boot-mode sta     # 切换开机默认（通过 systemctl enable/di
 systemctl start v200ai-bt-pan  # 单次建蓝牙 PAN 上行（或 enable --now v200ai-bt-pan.timer）
 ```
 
-WiFi 模式由 `hostapd.service` 与 `wpa_supplicant@wlan0.service` 原生互斥管理（默认 `enable hostapd.service`，失败时通过 `OnFailure=` 自动回退另一种模式）。
+WiFi 模式由 `hostapd.service` 与 `wpa_supplicant@wlan0.service` 原生互斥管理（默认 `enable hostapd.service`；STA 失败时经 `OnFailure=hostapd.service` 自动回退 AP，AP 异常则由 `Restart=on-failure` + `prep-ap` 自愈）。
 
 源码快照中的 AP 密码 `v200ai1234` 是公开的开发默认值。部署到其他网络时设置自己的配置；
 STA 凭据、SSH 密钥、蓝牙配对记录和完整镜像均不在仓库中。
