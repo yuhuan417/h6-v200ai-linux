@@ -1,0 +1,110 @@
+diff --git a/drivers/usb/gadget/f_mass_storage.c b/drivers/usb/gadget/f_mass_storage.c
+index 20c094b0..4693b8c2 100644
+--- a/drivers/usb/gadget/f_mass_storage.c
++++ b/drivers/usb/gadget/f_mass_storage.c
+@@ -2119,6 +2119,8 @@ static int get_next_command(struct fsg_common *common)
+ 		rc = sleep_thread(common);
+ 		if (rc)
+ 			return rc;
++		if (exception_in_progress(common))
++			return -EINTR;
+ 	}
+ 
+ 	/* Queue a request to read a Bulk-only CBW */
+@@ -2138,6 +2140,13 @@ static int get_next_command(struct fsg_common *common)
+ 		rc = sleep_thread(common);
+ 		if (rc)
+ 			return rc;
++		if (exception_in_progress(common))
++			break;
++	}
++
++	if (exception_in_progress(common)) {
++		bh->state = BUF_STATE_EMPTY;
++		return -EINTR;
+ 	}
+ 
+ 	rc = fsg_is_set(common) ? received_cbw(common->fsg, bh) : -EIO;
+@@ -2416,8 +2425,11 @@ int fsg_main_thread(void *common_)
+ 		}
+ 
+ 		ret = get_next_command(common);
+-		if (ret)
+-			return ret;
++		if (ret) {
++			if (ret == -EPIPE || ret == -EIO)
++				return ret;
++			continue;
++		}
+ 
+ 		if (!exception_in_progress(common))
+ 			common->state = FSG_STATE_DATA_PHASE;
+diff --git a/drivers/usb/musb-new/musb_core.c b/drivers/usb/musb-new/musb_core.c
+index 17ec0d3a..9df06e02 100644
+--- a/drivers/usb/musb-new/musb_core.c
++++ b/drivers/usb/musb-new/musb_core.c
+@@ -839,6 +839,24 @@ b_host:
+ 			}
+ 		}
+ 	}
++#else
++	/*
++	 * V200-AI: U-Boot skips the OTG state machine above, so peripheral
++	 * disconnect and bus reset IRQs were silently dropped. A warm USB port
++	 * reset (e.g. Windows usbipd attach to WSL) then left FADDR/EP0/bulk
++	 * state dirty and failed re-enumeration. Dispatch directly in U-Boot.
++	 */
++	if ((int_usb & MUSB_INTR_DISCONNECT) && !musb->ignore_disconnect &&
++	    is_peripheral_capable() && !(devctl & MUSB_DEVCTL_HM)) {
++		handled = IRQ_HANDLED;
++		musb_g_disconnect(musb);
++	}
++
++	if ((int_usb & MUSB_INTR_RESET) && is_peripheral_capable() &&
++	    !(devctl & MUSB_DEVCTL_HM)) {
++		handled = IRQ_HANDLED;
++		musb_g_reset(musb);
++	}
+ #endif
+ 
+ #if 0
+diff --git a/drivers/usb/musb-new/musb_gadget.c b/drivers/usb/musb-new/musb_gadget.c
+index 7daff585..ff044393 100644
+--- a/drivers/usb/musb-new/musb_gadget.c
++++ b/drivers/usb/musb-new/musb_gadget.c
+@@ -2282,6 +2282,20 @@ __acquires(musb->lock)
+ 	else if (devctl & MUSB_DEVCTL_HR)
+ 		musb_writeb(mbase, MUSB_DEVCTL, MUSB_DEVCTL_SESSION);
+ 
++	/*
++	 * V200-AI: Abort any in-flight EP0 request (for example when a host
++	 * issues back-to-back USB resets before the previous control transfer
++	 * finishes its status stage), so musb_g_ep0_queue() won't return
++	 * -EBUSY on the next GET_DESCRIPTOR.
++	 */
++	while (!list_empty(&musb->endpoints[0].ep_in.req_list)) {
++		struct musb_request *req = list_first_entry(
++			&musb->endpoints[0].ep_in.req_list,
++			struct musb_request, list);
++		musb_g_giveback(&musb->endpoints[0].ep_in, &req->request,
++				-ESHUTDOWN);
++	}
++
+ 	/* what speed did we negotiate? */
+ 	power = musb_readb(mbase, MUSB_POWER);
+ 	musb->g.speed = (power & MUSB_POWER_HSMODE)
+@@ -2292,7 +2306,14 @@ __acquires(musb->lock)
+ 	musb->is_suspended = 0;
+ 	MUSB_DEV_MODE(musb);
+ 	musb->address = 0;
++	musb->set_address = false;
++	musb->ackpend = 0;
++	musb->test_mode = false;
+ 	musb->ep0_state = MUSB_EP0_STAGE_SETUP;
++	musb_writeb(mbase, MUSB_FADDR, 0);
++	musb_writew(mbase, MUSB_INTRTXE, musb_readw(mbase, MUSB_INTRTXE) | 1);
++	musb->int_tx &= 1;
++	musb->int_rx = 0;
+ 
+ 	musb->may_wakeup = 0;
+ 	musb->g.b_hnp_enable = 0;

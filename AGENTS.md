@@ -10,9 +10,7 @@
 - 写后 sync 并回读校验。
 - 重启、关机、断电由用户执行。读取板上状态和修改主机文件不需额外确认。
 - bootloader 位于 eMMC 用户区 8 KiB 偏移；不要写 boot0/boot1，不猜测主机 /dev/sdX。
-- 刷机通道硬规则：**禁止 `usbipd bind` / `usbipd attach` UMS 设备进 WSL**（USB 复位会
-  把 U-Boot gadget 打成描述符请求失败）。UMS 由 Windows 侧用 `wsl --mount --bare`
-  挂成块设备；被拒时改用 PowerShell 直写。流程见 [docs/bootstrap.md](docs/bootstrap.md) 的第 2、4 步。
+- 刷机全流程在 Linux 环境直接操作 UMS 块设备（先用 `lsblk -o NAME,SIZE,MODEL,TRAN,PARTUUID` 确认 `UMS disk` 与 `8d68c129-01/-02`，严禁猜测 `/dev/sdX`）；U-Boot 已通过 `uboot/patches/0003-v200ai-musb-gadget-reset.patch` 修复外设 USB 热复位，Linux 主机或经 WSL attach 接入均可直接读写，不再依赖 Windows PowerShell。流程见 [docs/bootstrap.md](docs/bootstrap.md) 的第 2、4 步。
 - 刷写用最小镜像（紧凑 ext4），避免为空白区写 eMMC；首次启动由 `v200ai-growroot.service` 跑 `resize2fs` 扩容。
   `dd conv=sparse` 后必须跑 `fsck.fat -n` / `e2fsck -fn`，任一报错立即改全量 dd 重写。
 - 不因清理文档或重建仓库顺手改动设备驱动、供电、启动链或默认网络。

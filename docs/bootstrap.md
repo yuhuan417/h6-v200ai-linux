@@ -31,7 +31,7 @@ initrd 时要在 x86 主机上运行 arm64 程序):
 ls /proc/sys/fs/binfmt_misc/ | grep aarch64      # 应看到 qemu-aarch64
 ```
 
-Windows 主机(UMS 直写阶段):管理员 PowerShell,`tools/flash-part.ps1` 不需要额外组件。
+主机侧全程仅需 Linux 环境（上述 Debian 依赖即可，无需 Windows PowerShell 工具）。
 
 ## 1. 进入 FEL,构建 U-Boot/SPL 并初始化 DRAM
 
@@ -55,7 +55,9 @@ DTS 文件名,这是既有 bootloader 构建路径,不代表板子是 OrangePi(L
 H6 V200-AI)。
 
 **bootloader 必须具备的能力**:`ums`(USB mass storage)、`fatload`/`fatwrite`/`fatrm`
-(p1 的启动文件和两个一次性开关),`v200ai_defconfig` 已包含;缺任何一条,第 2、4 步都不成立。
+(p1 的启动文件和两个一次性开关),以及 `0003-v200ai-musb-gadget-reset.patch`(补齐 MUSB 外设
+`MUSB_INTR_RESET`/`DISCONNECT` 处理与 `f_mass_storage` 异常续跑,确保热复位重新枚举后 UMS
+在 Linux/WSL 环境下可稳定读写),`v200ai_defconfig` 与 `uboot/patches/` 已包含。
 
 调试用的另一种构建:打开 `CONFIG_SPL_BOARD_INIT`、`CONFIG_MMC_WRITE`、
 `CONFIG_V200AI_FEL_PAYLOAD` 并关掉 `SPL_SERIAL`(否则 32 KiB SRAM 放不下),
@@ -247,12 +249,16 @@ DTB 来自 `board/h6-v200ai.dts`;重建会重排内部字符串,语义往返一�
 不同(`a6be7c52…` 是原文件指纹)。env 格式为 64 KiB、前四字节 little-endian CRC32,
 其余 `0xFF` 补齐;`boot/uboot-env.txt` 是当前文本,`root=PARTUUID=8d68c129-02`。
 
-**拷进 p1** 并校验:
+**拷进 p1** 并校验（先用 `lsblk` 确认 `MODEL="UMS disk"` 且 `PARTUUID=8d68c129-01`，不猜测 `/dev/sdX`）：
 
-```powershell
-Copy-Item Image,initrd.img,v200ai.dtb,uboot.env D:\
-Write-VolumeCache -DriveLetter D
-Get-FileHash D:\Image,D:\initrd.img,D:\v200ai.dtb,D:\uboot.env
+```sh
+lsblk -o NAME,SIZE,MODEL,TRAN,FSTYPE,LABEL,PARTUUID
+sudo mkdir -p /mnt/v200ai-boot
+sudo mount /dev/disk/by-partuuid/8d68c129-01 /mnt/v200ai-boot
+sudo cp Image initrd.img dist/v200ai.dtb dist/uboot.env /mnt/v200ai-boot/
+sync
+sha256sum /mnt/v200ai-boot/{Image,initrd.img,v200ai.dtb,uboot.env}
+sudo umount /mnt/v200ai-boot
 ```
 
 ## 3. 构建 rootfs 镜像
@@ -289,25 +295,25 @@ sudo scripts/build-rootfs.sh -s 3072 -o dist/rootfs.img
 
 ## 4. 把镜像写进 p2
 
-p1 的 FAT 里放一个 1 字节的 `p2ums`,上电后 U-Boot 先 `fatrm` 删掉它,再执行
-`ums 0 mmc 1:2`:主机只看到 p2,一个约 **7.0 GiB、没有文件系统**的盘。
+保持在同一次整盘 UMS（`ums 0 mmc 1`）会话中，确认 `p2`（`PARTUUID=8d68c129-02`）未挂载后，直接在 Linux 下写入紧凑 `rootfs.img` 并校验：
 
-```powershell
-# Windows,管理员 PowerShell;DiskNumber 用 Get-Disk 查,按容量/型号确认
-powershell -ExecutionPolicy Bypass -File tools\flash-part.ps1 `
-    -Image rootfs.img -DiskNumber <n> -Force -Verify
+```sh
+lsblk -o NAME,SIZE,MODEL,TRAN,MOUNTPOINT,PARTUUID
+sudo dd if=dist/rootfs.img of=/dev/disk/by-partuuid/8d68c129-02 bs=4M conv=fsync status=progress
+sync
+SIZE=$(stat -c %s dist/rootfs.img)
+sha256sum dist/rootfs.img
+sudo head -c "$SIZE" /dev/disk/by-partuuid/8d68c129-02 | sha256sum
+sudo e2fsck -fn /dev/disk/by-partuuid/8d68c129-02
 ```
 
-脚本直接写 `\\.\PhysicalDrive<n>`,4 MiB 一块,末尾 `Flush($true)`,再回读整个范围算 SHA256
-与源文件比对。实测 1,233 MiB 用时 **247 s(≈5.2 MB/s)**,校验一致。
-
-- p2-only 的盘在 Windows 里可能被误判成 FAT16 分区,所以需要 `-Force`;
-- removable 盘不能 offline,但盘上没有任何可挂载的文件系统,直写不需要离线也不需锁卷;
-- `p2ums` 是一次性开关:U-Boot 在进入 p2-only **之前**就 `fatrm` 掉它,所以不会残留状态。
+- 直接按 `PARTUUID=8d68c129-02` 写入，避免误选其他磁盘，也省去单独进一次 p2-only UMS 的重启；
+- 若改用 `conv=sparse`，写完必须跑 `e2fsck -fn`，任一报错立即改全量 `dd` 重写；
+- `uboot.env` 仍保留一次性 `p2ums` 开关（放 ≥1 字节 `p2ums` 到 p1，上电先 `fatrm` 再 `ums 0 mmc 1:2` 只暴露 p2），按需可用。
 
 ## 5. 首次启动与验收
 
-`p2ums` 已被消费;p1 上若有 `guard.bin` 会先进整盘 UMS:**删掉 `guard.bin` 再上电**,
+确认 p1 根目录没有 `guard.bin`（有的话会先进整盘 UMS，删除后再断电上电），
 这次 U-Boot 创建闩并引导 initrd → p2 上的 Debian。
 
 ### 5.1 p1 文件的行为
@@ -568,8 +574,8 @@ vermagic 必须与板上一致(`6.1.0-54-arm64 SMP mod_unload modversions aarch6
 
 | 情况 | 处理 |
 | --- | --- |
-| p2 只写了一半(USB 掉线) | 直接重跑同一条 `flash-part.ps1`(从头覆盖写);若 LUN 已消失,重新放 `p2ums` 再上电 |
-| 写错盘 | 立刻停止;`Get-Disk` 按容量/型号核对后,用该盘原有备份恢复;不要把 UMS 和其他 USB 盘同时插入 |
+| p2 只写了一半(USB 掉线) | 重新连接 UMS 后重跑第 4 步的 `dd`（从头覆盖写 `/dev/disk/by-partuuid/8d68c129-02`）并回读校验 |
+| 写错盘 | 立刻停止;`lsblk` 按容量/型号/PARTUUID 核对后,用该盘原有备份恢复;不要把 UMS 和其他 USB 盘同时插入 |
 | 首启无串口输出 | 断电 → FEL → 重写 2.1 的三块(约 2 MiB)或重写 bootloader 区 |
 | 引导载荷坏了(加载 Image/initrd/dtb 失败) | U-Boot 自动回 `ums 0 mmc 1`;主机把 `Image`/`initrd.img`/`v200ai.dtb`/`uboot.env` 重拷进 p1 |
 | 系统能起但服务异常 | USB NCM `192.168.60.1` 或 `ttyGS0` 登录后 `journalctl -u <unit>`;不要用 `ip addr show`/`iw station dump` 排查 WiFi(rtnl 死锁风险),用 sysfs、dmesg、进程状态 |
