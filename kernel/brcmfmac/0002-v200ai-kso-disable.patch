@@ -1,0 +1,87 @@
+diff --git a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/sdio.c b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/sdio.c
+index 8176456..a05342a 100644
+--- a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/sdio.c
++++ b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/sdio.c
+@@ -520,6 +520,7 @@ struct brcmf_sdio {
+ 	bool txoff;		/* Transmit flow-controlled */
+ 	struct brcmf_sdio_count sdcnt;
+ 	bool sr_enabled; /* SaveRestore enabled */
++	bool sr_cap; /* V200-AI: SR hardware initialized (mirrors bcmdhd bus->sr_cap) */
+ 	bool sleeping;
+ 
+ 	u8 tx_hdrlen;		/* sdio bus header length for tx packet */
+@@ -695,6 +696,19 @@ static bool txctl_ok(struct brcmf_sdio *bus)
+ 	       ((bus->tx_max - bus->tx_seq) & 0x80) == 0;
+ }
+ 
++/* V200-AI: 允许像 BSP config_ap6335.txt 那样禁用 SDIO Save-Restore / KSO 睡眠，
++ * 并可调整闲置计数（默认值保持上游行为不变）。
++ */
++static bool kso_enable = true;
++module_param(kso_enable, bool, 0644);
++MODULE_PARM_DESC(kso_enable,
++		 "Enable SDIO Save-Restore / KSO sleep (default: true; 0 matches BSP config_ap6335.txt)");
++
++static int idletime = BRCMF_IDLE_INTERVAL;
++module_param(idletime, int, 0644);
++MODULE_PARM_DESC(idletime,
++		 "SDIO idle ticks before clock/sleep transition (default: 1; 0 disables idle sleep)");
++
+ static int
+ brcmf_sdio_kso_control(struct brcmf_sdio *bus, bool on)
+ {
+@@ -831,7 +845,8 @@ static int brcmf_sdio_htclk(struct brcmf_sdio *bus, bool on, bool pendok)
+ 		}
+ 
+ 		/* Go to pending and await interrupt if appropriate */
+-		if (!SBSDIO_CLKAV(clkctl, bus->alp_only) && pendok) {
++		if (!SBSDIO_CLKAV(clkctl, bus->alp_only) && pendok &&
++		    kso_enable) {
+ 			/* Allow only clock-available interrupt */
+ 			devctl = brcmf_sdiod_readb(bus->sdiodev,
+ 						   SBSDIO_DEVICE_CTL, &err);
+@@ -902,6 +917,11 @@ static int brcmf_sdio_htclk(struct brcmf_sdio *bus, bool on, bool pendok)
+ 		}
+ 
+ 		bus->clkstate = CLK_SDONLY;
++		/* V200-AI: mirror bcmdhd dhdsdio_htclk(0): never write CHIPCLKCSR=0
++		 * once SR hardware is active, or BCM4335 loses HT clock permanently.
++		 */
++		if (bus->sr_cap)
++			return 0;
+ 		brcmf_sdiod_writeb(bus->sdiodev, SBSDIO_FUNC1_CHIPCLKCSR,
+ 				   clkreq, &err);
+ 		brcmf_dbg(SDIO, "CLKCTL: turned OFF\n");
+@@ -3519,9 +3539,15 @@ static void brcmf_sdio_sr_init(struct brcmf_sdio *bus)
+ 		return;
+ 	}
+ 
+-	/* set flag */
+-	bus->sr_enabled = true;
+-	brcmf_dbg(INFO, "SR enabled\n");
++	bus->sr_cap = true;
++	if (kso_enable) {
++		/* set flag */
++		bus->sr_enabled = true;
++		brcmf_dbg(INFO, "SR enabled\n");
++	} else {
++		brcmf_info("V200-AI: SR regs initialized, KSO sleep disabled (kso_enable=0, idletime=%d)\n",
++			   idletime);
++	}
+ }
+ 
+ /* enable KSO bit */
+@@ -4545,11 +4571,12 @@ struct brcmf_sdio *brcmf_sdio_probe(struct brcmf_sdio_dev *sdiodev)
+ 
+ 	/* ...and initialize clock/power states */
+ 	bus->clkstate = CLK_SDONLY;
+-	bus->idletime = BRCMF_IDLE_INTERVAL;
++	bus->idletime = idletime;
+ 	bus->idleclock = BRCMF_IDLE_ACTIVE;
+ 
+ 	/* SR state */
+ 	bus->sr_enabled = false;
++	bus->sr_cap = false;
+ 
+ 	brcmf_dbg(INFO, "completed!!\n");
+ 

@@ -1,5 +1,5 @@
 #!/bin/bash
-# sdio-reset.sh — 重绑 WiFi 主控，重新触发 PM3/WL_REG_ON 的 pwrseq。
+# sdio-reset.sh — 重绑 WiFi 主控，重新触发 PD22/WL_REG_ON 的 pwrseq。
 # 使用独立 USB 管理通道执行；这会断开 WiFi，不等于物理切断模块的全部供电。
 # 不重绑 eMMC 主控，不用作整板冷启动验证。
 # 用法: sdio-reset.sh [--no-stop] [mmc-dev]

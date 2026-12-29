@@ -35,7 +35,7 @@ do_status() {
     echo "--- IP ---"
     ip -4 -br addr show "$IFACE" 2>/dev/null | sed 's/^/  /' || echo "  无"
     echo "--- 服务 ---"
-    for s in v200ai-bt-late.service "$AP_UNIT" dnsmasq.service "$STA_UNIT" v200ai-ap-watchdog.timer v200ai-bt-pan.timer systemd-networkd.service; do
+    for s in bluetooth.service "$AP_UNIT" dnsmasq.service "$STA_UNIT" v200ai-ap-watchdog.timer v200ai-bt-pan.timer systemd-networkd.service; do
         printf "  %-30s %s\n" "$s" "$(systemctl is-active "$s" 2>&1)"
     done
     echo "--- 接口类型 ---"

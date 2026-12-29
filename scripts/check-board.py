@@ -14,6 +14,7 @@ hostapd_cli -p /run/hostapd -i wlan0 status | grep -E '^(state|channel|vht_oper_
 hostapd_cli -p /run/hostapd -i wlan0 status | grep -q '^state=ENABLED$'
 hciconfig hci0
 hciconfig hci0 | grep -q 'UP RUNNING'
+test "$(cat /sys/module/brcmfmac/parameters/kso_enable)" = N
 test "$(cat /sys/module/hci_uart/parameters/v200ai_speed)" = 1500000
 test "$(cat /sys/module/hci_uart/parameters/v200ai_no_sleep)" = Y
 test -c /dev/video0
@@ -39,7 +40,7 @@ cat /sys/class/thermal/thermal_zone1/temp
 cat /sys/class/thermal/cooling_device0/cur_state
 cat /sys/kernel/debug/mmc0/ios
 cat /sys/kernel/debug/mmc0/err_stats
-systemctl is-active hostapd.service dnsmasq.service v200ai-bt-late.service usbgadget.service
+systemctl is-active hostapd.service dnsmasq.service bluetooth.service usbgadget.service
 systemctl --failed --no-pager
 systemd-analyze
 '''

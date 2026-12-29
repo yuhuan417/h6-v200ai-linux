@@ -1386,7 +1386,7 @@
 		compatible = "mmc-pwrseq-simple";
 		clocks = <0x11 0x01>;
 		clock-names = "ext_clock";
-		reset-gpios = <0x1b 0x01 0x03 0x01>;
+		reset-gpios = <0x17 0x03 0x16 0x01>;
 		post-power-on-delay-ms = <0xc8>;
 		phandle = <0x1a>;
 	};

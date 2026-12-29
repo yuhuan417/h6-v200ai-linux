@@ -281,7 +281,7 @@ sudo scripts/build-rootfs.sh -s 3072 -o dist/rootfs.img
 4. 覆盖 `rootfs/`(配置、脚本、systemd 单元);
 5. 安装 `firmware/` 三个 BCM4335 固件并建 `custom,h6-v200ai` 别名链接;
 6. 写 `fstab`(`root=…-02`、`/boot/firmware=…-01`),启用 `usbgadget`、`hostapd`、
-   `v200ai-bt-late`、`v200ai-growroot`、`v200ai-latch`、`serial-getty@ttyGS0`、`ssh`、
+   `v200ai-growroot`、`v200ai-latch`、`serial-getty@ttyGS0`、`ssh`、
    `networkd`、`bluetooth`;`v200ai-bt-pan.timer` 只保留能力、不 enable;
    `dnsmasq` 随 `hostapd` 的 `Wants=`/`BindsTo=` 按需启停,`wpa_supplicant.service`
    与 `wpa_supplicant@wlan0.service` 默认不 enable(原因见 6.1.4);
@@ -336,16 +336,16 @@ sudo e2fsck -fn /dev/disk/by-partuuid/8d68c129-02
 | --- | --- |
 | `uname -r` / `ls /lib/modules` | `6.1.0-54-arm64`,只有一个 ABI |
 | `dpkg -l \| grep -c '^ii'` | 204 |
-| `sha256sum /lib/firmware/brcm/brcmfmac4335-sdio.bin` | `d9fb3542…fdee2` |
+| `sha256sum /lib/firmware/brcm/brcmfmac4335-sdio.bin` | `eb0299af…5af36ba4` |
 | `lsblk /dev/mmcblk1` | p1 128M `/boot/firmware`,p2 7G `/` |
 | `df -h /` | 约 6.9G,`v200ai-growroot` 已把文件系统扩到分区满尺寸 |
 | `/var/lib/v200ai-growroot.done` | 存在(扩容成功后才会写) |
-| `systemctl is-active hostapd dnsmasq v200ai-bt-late v200ai-latch usbgadget` | 全部 `active` |
+| `systemctl is-active hostapd dnsmasq bluetooth v200ai-latch usbgadget` | 全部 `active` |
 | `iw dev wlan0 info` | `ssid v200ai`、`type AP`、`channel 149 (5745 MHz), width: 80 MHz` |
 | `hciconfig hci0` | `Bus: UART`、`UP RUNNING`;BD Address 是本地管理地址(`02:…`) |
 | `cat /sys/class/net/wlan0/address` | 芯片 OTP 地址(如 `5c:f8:a1:…`) |
 | `ls /boot/firmware` | 四个文件,**没有** `guard.bin`(启动成功后 latch 已删) |
-| `dmesg \| grep brcmfmac` | `Firmware: BCM4335/1 … version 6.30.171.24.64`,`clm_blob` 缺失属正常 |
+| `dmesg \| grep brcmfmac` | `SR regs initialized, KSO sleep disabled (kso_enable=0, idletime=1)`、`Firmware: BCM4335/1 … version 6.34.171.58 (TOB) (r)`,`clm_blob` 缺失属正常 |
 
 ### 5.3 开发默认值
 
@@ -366,59 +366,44 @@ STA 凭据、没有蓝牙配对记录,ssh 需要自行放公钥或设密码。
 
 ## 6. 板级约束
 
-### 6.1 WiFi 与蓝牙的初始化时序(照好板复刻,改动前必须读完)
+### 6.1 WiFi 与蓝牙初始化（已对齐原厂 BSP，无需延迟加载或 `sdio-reset`）
 
-这一节是整个 bootstrap 里最反直觉的部分:**WiFi 与蓝牙不能并行,更不能先蓝牙**。
-好板上的顺序是被实测逼出来的,任何"优化"都会让 AP 起不来或蓝牙失效。
+#### 6.1.1 根因与修复
 
-#### 6.1.1 硬件事实
+BCM4335 是 combo 芯片，WL 与 BT 共享 PMU、常电域与时钟请求。此前「直接初始化蓝牙就卡死 WiFi / 先蓝牙则 `backplane type 15`」并非不可避免的硬件缺陷，而是对齐本板原厂 H6 Android BSP（`petrel-p1-axpdummy` / IT-LINK IT6335）后定位出的四个差异：
 
-BCM4335 是 combo:WL 与 BT 是两个 core,但共享 PMU、常电域与时钟请求。实测已把现象彻底拆成**两层独立根因**:
+1. **`WL_REG_ON` 引脚错误（`PM3` → `PD22`）**：原厂 `sunxi.dts` 定义 `wlan_regon = PD22`（`gpiochip0` line `118`），而 `PM3` 实际未被 WiFi 使用。此前 DTS 把 `wifi-pwrseq.reset-gpios` 错配到 `PM3`，导致 `pwrseq` 从未真正硬件复位 WiFi core。已修正为 `PD22`（`<0x17 0x03 0x16 0x01>`）。
+2. **`brcmfmac` 默认开启了 SDIO Save-Restore / KSO 睡眠**：原厂 `config_ap6335.txt` 设 `kso_enable=0`。反汇编原厂 `bcmdhd.ko`（`dhdsdio_htclk`）确认：`kso_enable=0` 时仍会先初始化 SR 寄存器并置 `sr_cap=1`，但**禁用 KSO/SLEEPCSR 休眠**、`htclk(off)` **绝不写 `CHIPCLKCSR=0`**（写了会永久丢掉 HT 时钟导致 `HT Avail timeout: clkctl 0x00`），且 `htclk(on)` 同步轮询 `HT_AVAIL`。补丁 `0002-v200ai-kso-disable.patch` 与 `/etc/modprobe.d/v200ai-brcmfmac.conf`（`options brcmfmac kso_enable=0`）已 1:1 复刻该行为。
+3. **运行态 BT UART LPM 睡眠（`0xfc27`）**：原厂 `blueware` 从不下发 `0xfc27`（`bcm_btlpm.ko` 未加载、`bt_hostwake_enable=0`）。`hci_uart.v200ai_no_sleep=1` 跳过 `bcm_request_irq()` 与 `0xfc27`。
+4. **原厂配套固件**：`firmware/` 已换为原厂 BSP 2022 WiFi 固件（`6.34.171.58 (TOB) (r)`）与配套 HCD（`build 0327`）；原 S4 `6.30.171` 固件与 `build 0353` HCD 已停用。
 
-1. **冷上电一次性 PMU/SDIO 跳变(芯片/HCD 级)**:`BCM4335A0.hcd` 在 `0x002165c3`(TLV `0xC0`)里写了 45 项寄存器(含多组 `0x0031xxxx`/`0x0032xxxx` 共享 PMU/GCI 寄存器),并在最后通过 `0xfc4e` Launch RAM 启动 BT core。
-   - 若冷上电时 **WiFi 从未先 attach 过**就先跑完 BT 补丁,芯片的常电域会被锁进 `CMD53 RD DTO`(`CMD52` 与 `CHIPCLKCSR ALP_AVAIL=1` 均正常,但首个 `CMD53` 读 `0x18000000` 340 ms 无数据超时 → 读回 `0xffffffff` → `chip backplane type 15 is not supported`),**连同时拉低 `WL_REG_ON (PM3)` 与 `BT_REG_ON (PM4)` 1 秒(实测已把 BT 复位回 ROM `build 0000`)都无法清除**,只能整板断电。
-   - 若冷上电 **WiFi 先 attach**,再首次执行 `0xfc4e`,即使 `hostapd` 尚未启动且已禁用 `0xfc27`,首次 `0xfc4e` 仍会扰乱已有 SDIO 会话(下一次 `CMD53` 报 `RD DTO`),必须做**一次** `sdio-reset` 重新初始化 SDIO。
-   - 越过冷上电这一次 `sdio-reset` 后,只要禁用 `0xfc27`,后续即使 `wlan0` 处于 `down`/10 s 深度休眠态再完整断电重载 `hci_uart`,SDIO `data error` 增量也为 **0**。
-2. **运行态 BT UART LPM 睡眠打死闲置 WiFi SDIO(驱动级)**:上游 `hci_bcm` 会在 `bcm_setup()` 里注册 `host_wake` IRQ 并下发 VSC `0xfc27`(BT UART sleep)。一旦 `wlan0` 处于 `down`/闲置状态(例如 AP↔STA 切换或无活动进入 SDIO 睡眠),BT 进入 LPM 睡眠约 2 s 内即 100% 触发 `sunxi-mmc: data error` + `brcmf_sdio_dpc: failed backplane access over SDIO`。通过 `hci_uart.v200ai_no_sleep=1` 跳过 `bcm_request_irq()` 与 `0xfc27` 后该问题彻底消除。
+实测三种物理冷启动顺序均一次通过（**0 次 `data error`、0 次 `HT Avail timeout`、0 次 `sdio-reset`**）：
 
-实测五种场景:
-
-| 场景 | 结果 |
+| 冷启动场景 | 结果 |
 | --- | --- |
-| WL 固件已跑(AP 或已关联)+ 首次冷态下补丁 | WL 失联(`rxctl timeout` / `-110`);hostapd 仍报 ENABLED、日志无 auth 帧 |
-| 补丁之后才 `modprobe brcmfmac`(即使禁 `0xfc27`) | `sunxi-mmc: smc 0 err, cmd 53, RD DTO !!` → `backplane type 15`,probe `-19` |
-| 补丁之后重绑 SDIO 或同时拉低 `PM3+PM4` 1 s 再加载 WL | 仍 `cmd 53, RD DTO` / `backplane type 15`,必须整板物理断电 |
-| WL 先成功 probe → 补丁 → 一次 `sdio-reset` | 恢复并长期稳定(之后在 `v200ai_no_sleep=1` 下再次重载 `hci_uart` 亦 0 错误) |
-| 已重绑后,`wlan0` 闲置 + 未禁 `0xfc27`(`v200ai_no_sleep=0`) | ~2 s 后必现 `data error` + `failed backplane access over SDIO`;加 `v200ai_no_sleep=1` 后 0 错误 |
+| WiFi 先 attach → BT 下补丁（原 `v200ai-bt-late` 路径） | 补丁后控制通道保持正常，未触发 `sdio-reset`，`data error: 0` |
+| **默认：udev 直接并行加载 `brcmfmac` + `hci_uart`** | `0xfc4e` 在 `hostapd` 启动期间完成，AP `v200ai` 与 `hci0` 同时就绪，`data error: 0` |
+| 极端：BT 先完成 `build 0327` → 71 s 后再 `modprobe brcmfmac` | 直接 attach 出 `wlan0`，无 `CMD53 RD DTO` / `backplane type 15`，`hostapd` 1 s 起网，`data error: 0` |
 
-结论:**冷上电必须走"WiFi 先 attach → BT 下补丁 → 一次 `sdio-reset`"(由 `v200ai-bt-late.sh` 固化),运行态必须配 `v200ai_no_sleep=1` 禁用 `0xfc27`**。
+因此**已移除 `zz-bt-late.conf`、`v200ai-bt-late.service` 与 `v200ai-bt-late.sh`**，`sdio-reset.sh` 仅保留作异常恢复工具。
 
-#### 6.1.2 时间线(开机到 AP)
+#### 6.1.2 时间线（开机到 AP + BT）
 
 | 时刻 | 事件 | 谁做的 | 判据 |
 | --- | --- | --- | --- |
-| T0 | brcmfmac 由 **udev** 按 modalias 自动加载(不是 `modules-load.d`),固件取 `brcmfmac4335-sdio.custom,h6-v200ai.bin` + `.txt`;SDIO 4-bit / SD-HS / 50 MHz | udev + 内核 | dmesg `brcmf_fw_alloc_request: using brcm/brcmfmac4335-sdio`、`Firmware: BCM4335/1 … 6.30.171.24.64` |
-| T0+约 60–72 s | `wlan0` 出现,phy 被标 self-managed(country 99) | 同上 | `ls /sys/class/net/wlan0` |
-| T1 | `usbgadget.service` 建 ACM+NCM,管理通道 `192.168.60.1` 先就绪(后续所有恢复的前提) | `After=systemd-modules-load local-fs` | `ip -4 addr show usb0` |
-| T2 | `v200ai-bt-late.service` 等 `sys-subsystem-net-devices-wlan0.device` 就绪后运行 `v200ai-bt-late.sh` | systemd `.device` | 日志 `brcmfmac 已 attach` |
-| T2 | 判活:`timeout 1 iw dev wlan0 info \| grep -E '^\s*channel [0-9]'` | 脚本 | 卡死时 `iw` 退出码仍是 0,**必须看输出内容** |
-| T2 | `modprobe hci_uart`(`v200ai_speed=1500000 v200ai_no_sleep=1`):115200 下载 HCD,完成后切 1.5 Mbps 8N2 并**等 50 ms**,跳过 `0xfc27` BT LPM 睡眠 | 内核 btbcm + 补丁 | dmesg `Patch` → `build 0353` → `BT sleep (0xfc27) disabled` |
-| T2 | `hciconfig hci0 up`,等 `UP RUNNING` | 脚本 | 日志 `hci0 已 UP RUNNING` |
-| T2 | 补丁后 WiFi 通常已失联 → `sdio-reset.sh --no-stop` 重绑,再等 channel 行回来 | 脚本 | 日志 `重绑后控制通道已恢复` |
-| T3 | `hostapd.service`(默认 `enabled`,通过 `drop-in` 前台托管):`prep-ap` → `hostapd /etc/hostapd/hostapd.conf` → `ready-ap` 等 `state=ENABLED` 并 `networkctl reconfigure wlan0` → `25-wlan0-ap.network` 配 `192.168.50.1/24` + `IPForward` + `IPMasquerade` → `Wants=` 拉起 `dnsmasq.service` 与 `v200ai-ap-watchdog.timer`;异常由 `Restart=on-failure` + `prep-ap` 自愈(不配置 `OnFailure=wpa_supplicant@wlan0.service`,避免无 STA 配置时残留 failed 单元或误切模式) | `After=v200ai-bt-late` | `ssid v200ai`、`channel 149 (5745 MHz), width: 80 MHz` |
+| T0 | `mmc-pwrseq` 接管真 `WL_REG_ON`（`PD22`），SDIO 4-bit / SD-HS / 50 MHz 枚举 | 内核 + DTB | `gpio-118 (\|reset) out hi ACTIVE LOW`、`mmc0: new high speed SDIO card` |
+| T1 | `brcmfmac` 与 `hci_uart` 由 **udev** 按 modalias 直接并行加载（`kso_enable=0`；`v200ai_speed=1500000 v200ai_no_sleep=1`） | udev + 内核 | `SR regs initialized, KSO sleep disabled (kso_enable=0, idletime=1)`、`version 6.34.171.58 (TOB) (r)`；BT `build 0327` → `BT sleep (0xfc27) disabled` |
+| T1 | `usbgadget.service` 建 ACM+NCM，管理通道 `192.168.60.1` 就绪 | `After=systemd-modules-load local-fs` | `ip -4 addr show usb0` |
+| T2 | `bluetooth.service`（`AutoEnable=true`）自动拉起 `hci0` | systemd + bluez | `hciconfig hci0` 显示 `UP RUNNING` |
+| T3 | `hostapd.service`（默认 `enabled`，通过 `drop-in` 前台托管）：`prep-ap` → `hostapd /etc/hostapd/hostapd.conf` → `ready-ap` 等 `state=ENABLED` 并 `networkctl reconfigure wlan0` → `25-wlan0-ap.network` 配 `192.168.50.1/24` + `IPForward` + `IPMasquerade` → `Wants=` 拉起 `dnsmasq.service` 与 `v200ai-ap-watchdog.timer`;异常由 `Restart=on-failure` + `prep-ap` 自愈(不配置 `OnFailure=wpa_supplicant@wlan0.service`,避免无 STA 配置时残留 failed 单元或误切模式) | `After=systemd-networkd wlan0.device` | `ssid v200ai`、`channel 149 (5745 MHz), width: 80 MHz` |
 | T4 | `v200ai-bt-pan.timer` 默认不启用,启用后每 20 s 在 `bnep0` 缺失时触发 `v200ai-bt-pan.service` 连接 iPhone PAN(`25-bnep0.network` 自动 DHCP) | — | — |
 
-脚本里的等待上限都是设计值,不要随手改大改小:等 `build 0353` 30 s、等 `hci0 UP RUNNING` 20 s、
-重绑后等 channel 5×1 s、判活单次超时 1–2 s、hostapd 停机超时 `TimeoutStopSec=3`。
+#### 6.1.3 必须保持的不变量
 
-#### 6.1.3 五条不可更改的不变量
-
-1. **BT 不能在 WiFi attach 之前加载**:`/etc/modprobe.d/zz-bt-late.conf` 里 `blacklist hci_uart`,
-   由 `v200ai-bt-late.service` 在 `sys-subsystem-net-devices-wlan0.device` 就绪后显式 `modprobe`;
-2. **brcmfmac 不能在 BT 补丁之后再 probe**:否则 `backplane type 15` / `-19`,只能整板断电;
-3. **WiFi 上层服务必须在 bt-late 之后启动**:`hostapd.service` 与 `wpa_supplicant@wlan0.service` 均 `After=v200ai-bt-late.service`,否则补丁把 AP 打死;
-4. **不要形成 ordering cycle**:`v200ai-bt-late.service` 写 `Before=hostapd.service wpa_supplicant@wlan0.service bluetooth.service`;`hostapd.service` 顺应原包 `network.target` 顺序写 `After=wpa_supplicant@wlan0.service`(不要反向写);
-5. **`sdio-reset.sh` 是对 `4021000.mmc` 做 unbind/bind 重新触发 pwrseq**,不等于物理断电,
+1. **`WL_REG_ON` 必须为 `PD22`**（`reset-gpios = <0x17 0x03 0x16 0x01>;`），不要退回 `PM3`；
+2. **`brcmfmac` 必须配 `options brcmfmac kso_enable=0`**，且 `sr_cap=1` 时 `htclk(off)` 不得向 `CHIPCLKCSR` 写 `0x00`；
+3. **不要形成 ordering cycle**：`hostapd.service` 顺应原包 `network.target` 顺序写 `After=wpa_supplicant@wlan0.service`（不要反向写）；
+4. **`sdio-reset.sh` 是对 `4021000.mmc` 做 unbind/bind 重新触发 `PD22` pwrseq**,不等于物理断电,
    不能当冷启动验证。
 
 #### 6.1.4 其它必须保持的细节
@@ -547,10 +532,15 @@ depmod -a
 
 ### 7.2 brcmfmac(替换发行版模块)
 
-`kernel/brcmfmac/` 是上游 `v6.1.190` 的源码,只加一个补丁
-`0001-v200ai-sdio-teardown.patch`:默认跳过 `brcm_chip_set_passive()`
-(`brcmfmac.skip_core_disable=0` 可恢复),并给 KSO 轮询补墙钟上限——CMD52 在 mmc 层没有
-完成超时,死芯片上一条命令会卡约 54 s。
+`kernel/brcmfmac/` 是上游 `v6.1.190` 的源码,包含两个补丁:
+
+- `0001-v200ai-sdio-teardown.patch`:默认跳过 `brcm_chip_set_passive()`
+  (`brcmfmac.skip_core_disable=0` 可恢复),并给 KSO 轮询补墙钟上限——CMD52 在 mmc 层没有
+  完成超时,死芯片上一条命令会卡约 54 s;
+- `0002-v200ai-kso-disable.patch`:新增 `kso_enable`(默认 `true`)、`idletime` 参数与
+  `bus->sr_cap` 标记。配合 `/etc/modprobe.d/v200ai-brcmfmac.conf`(`options brcmfmac kso_enable=0`),
+  按原厂 BSP `config_ap6335.txt` / `bcmdhd.ko` 的方式保留 SR 寄存器初始化、禁用 KSO 睡眠、
+  `htclk(off)` 不写 `CHIPCLKCSR=0` 并同步轮询 `HT_AVAIL`。
 
 产物**替换** `/lib/modules/6.1.0-54-arm64/kernel/drivers/net/wireless/broadcom/brcm80211/brcmfmac/brcmfmac.ko`:
 装前备份原 ko,`depmod -a` 后重启验证;失败就在 USB NCM 管理通道上把原 ko 拷回。

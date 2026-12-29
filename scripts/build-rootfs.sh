@@ -119,7 +119,7 @@ printf '127.0.0.1\tlocalhost\n127.0.1.1\tv200ai\n' > "$MNT/etc/hosts"
 
 for unit in ssh.service systemd-networkd.service networking.service \
             bluetooth.service usbgadget.service hostapd.service \
-            v200ai-bt-late.service v200ai-growroot.service v200ai-latch.service \
+            v200ai-growroot.service v200ai-latch.service \
             serial-getty@ttyGS0.service; do
     systemctl --root="$MNT" enable "$unit" >/dev/null
 done

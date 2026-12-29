@@ -23,12 +23,16 @@ for p in [root / 'README.md', root / 'AGENTS.md', *(root / 'docs').glob('*.md'),
             continue
         assert (p.parent / link.split('#')[0]).exists(), (p, link)
 baseline = json.loads((root / 'board/baseline-sha256.json').read_text())
-nvram = root / 'firmware/brcmfmac4335-sdio.txt'
-assert hashlib.sha256(nvram.read_bytes()).hexdigest() == baseline['/lib/firmware/brcm/brcmfmac4335-sdio.txt']
+for fw_name in ('brcmfmac4335-sdio.bin', 'brcmfmac4335-sdio.txt', 'BCM4335A0.hcd'):
+    fw_path = root / 'firmware' / fw_name
+    assert hashlib.sha256(fw_path.read_bytes()).hexdigest() == baseline[f'/lib/firmware/brcm/{fw_name}'], fw_name
 subprocess.run(['python3', str(root / 'scripts/build-boot.py')], check=True)
 dtb = root / 'dist/v200ai.dtb'
+assert hashlib.sha256(dtb.read_bytes()).hexdigest() == baseline['/boot/firmware/v200ai.dtb']
 roundtrip = subprocess.check_output(['dtc', '-q', '-I', 'dtb', '-O', 'dts', str(dtb)]).decode()
-assert roundtrip == (root / 'board/h6-v200ai.dts').read_text()
+dts_text = (root / 'board/h6-v200ai.dts').read_text()
+assert roundtrip == dts_text
+assert 'reset-gpios = <0x17 0x03 0x16 0x01>;' in dts_text, 'WL_REG_ON must be PD22'
 # Bootstrap rootfs package list: 205 packages, WiFi/BT and USB gadget included.
 pkgs = [line.split('#')[0].strip()
         for line in (root / 'rootfs/packages.txt').read_text().splitlines()]
@@ -116,6 +120,14 @@ uart = (root / 'kernel/bluetooth/hci_bcm.c').read_text()
 assert 'msleep(50)' in uart and 'v200ai_speed' in uart and 'v200ai_no_sleep' in uart
 bt_conf = (root / 'rootfs/etc/modprobe.d/v200ai-bt-baud.conf').read_text()
 assert 'v200ai_speed=1500000' in bt_conf and 'v200ai_no_sleep=1' in bt_conf
+sdio_src = (root / 'kernel/brcmfmac/sdio.c').read_text()
+assert 'kso_enable' in sdio_src and 'sr_cap' in sdio_src
+brcm_conf = (root / 'rootfs/etc/modprobe.d/v200ai-brcmfmac.conf').read_text()
+assert 'kso_enable=0' in brcm_conf
+for obsolete in ('rootfs/etc/modprobe.d/zz-bt-late.conf',
+                 'rootfs/etc/systemd/system/v200ai-bt-late.service',
+                 'rootfs/usr/local/bin/v200ai-bt-late.sh'):
+    assert not (root / obsolete).exists(), obsolete
 # CPU 温控默认能力：源码、加载顺序与内核选项三者必须同时成立。
 assert 'obj-m := v200ai_cpufreq.o' in (root / 'kernel/cpufreq/Makefile').read_text()
 cooling = (root / 'kernel/cpufreq/v200ai_cpufreq.c').read_text()

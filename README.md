@@ -11,8 +11,8 @@ Allwinner H6 / IT-LINK IT6335（BCM4335）主板的 Debian Linux 适配与维护
 | SoC / RAM | Allwinner H6，4× Cortex-A53，1 GiB LPDDR3 |
 | 系统 | Debian 12 arm64，内核 `6.1.0-54-arm64` / `6.1.190-1` |
 | eMMC | 7.13 GiB，根分区 `/dev/mmcblk1p2`，原 sunxi-mmc 驱动 |
-| WiFi | brcmfmac，SDIO **50 MHz 单沿 / 4-bit / SD High Speed** |
-| AP | 5 GHz ch36 / VHT80，SSID `v200ai`，地址 `192.168.50.1` |
+| WiFi | brcmfmac，SDIO **50 MHz 单沿 / 4-bit / SD High Speed**，`WL_REG_ON=PD22`，`kso_enable=0` |
+| AP | 5 GHz ch149 / VHT80，SSID `v200ai`，地址 `192.168.50.1` |
 | 蓝牙 | UART1，**1.5 Mbps / 8N2**；先在 115200 下载补丁，切速后等待 50 ms |
 | Type-C | MUSB，CDC-ACM 串口 `ttyGS0` + CDC-NCM 网络 `192.168.60.1` |
 | Type-A | DWC3 + H6 USB3 PHY + xHCI，历史 USB 存储枚举及读取已验证 |
@@ -58,10 +58,10 @@ STA 凭据、SSH 密钥、蓝牙配对记录和完整镜像均不在仓库中。
 | --- | --- |
 | `board/` | 当前 Linux DTS、已部署关键文件 SHA256 |
 | `rootfs/` | 板上实际使用的服务、模块参数、启动与维护脚本 |
-| `kernel/` | 与封版匹配的蓝牙、H6 IOMMU、USB3 PHY、CPU 温控源码 |
+| `kernel/` | 与封版匹配的蓝牙、brcmfmac、H6 IOMMU、USB3 PHY、CPU 温控源码 |
 | `boot/` | 当前 initramfs `/init`、清理后的常规 U-Boot 环境文本 |
 | `uboot/` | 已有 U-Boot 适配补丁与使用的 defconfig；不重刷已工作的 bootloader |
-| `firmware/` | NVRAM、固件来源和校验清单；二进制由来源获取 |
+| `firmware/` | 本板 BCM4335 WiFi/BT 固件、NVRAM 和校验清单 |
 | `scripts/` | 主机端构建、静态检查和板上只读核验工具 |
 | `docs/` | bootstrap 步骤（当前唯一的文档） |
 

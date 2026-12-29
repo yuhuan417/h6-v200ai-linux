@@ -1,6 +1,6 @@
 [Unit]
 Description=Retry Bluetooth PAN uplink every 20s when disconnected
-After=v200ai-bt-late.service bluetooth.service
+After=bluetooth.service
 
 [Timer]
 OnBootSec=10s
