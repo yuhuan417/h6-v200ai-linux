@@ -146,5 +146,7 @@ for option in ('CONFIG_CPU_FREQ=y', 'CONFIG_CPU_FREQ_GOV_SCHEDUTIL=y',
 usbnet_load = [line.strip() for line in (root / 'rootfs/etc/modules-load.d/v200ai-usbnet.conf').read_text().splitlines()
                if line.strip() and not line.lstrip().startswith('#')]
 assert usbnet_load == ['usbnet', 'cdc_ether', 'cdc_ncm'], usbnet_load
+r8152_bl = (root / 'rootfs/etc/modprobe.d/blacklist-r8152.conf').read_text()
+assert 'blacklist r8152' in r8152_bl and 'install r8152 /bin/false' in r8152_bl
 print('PASS: script syntax, links, DTS/NVRAM, environment CRC, guard.bin latch, one-shot p2ums p2-only UMS, Image/initrd/DTB/booti UMS fallbacks, p1 FAT32 head, '
       'fixed BT configuration, CPU frequency/thermal and USB-NIC CDC-NCM wiring')

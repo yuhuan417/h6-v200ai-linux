@@ -431,8 +431,7 @@ BCM4335 是 combo 芯片，WL 与 BT 共享 PMU、常电域与时钟请求。此
 首接口是 vendor 类的 config,选 config 2;而 r8152 的 `cfgselector` 会 `usb_set_configuration`
 切到 vendor config,然后死在读 `PLA_CONFIG34(0xe820)`:`Failed to read 4 bytes ... (-71)`。
 
-因此**不要安装或加载 r8152**,只补 `mii`、`usbnet`、`cdc_ether`、`cdc_ncm` 四个原版模块,
-由 `rootfs/etc/modules-load.d/v200ai-usbnet.conf` 开机加载。Type-A 的 USB2 信号要经过
+因此通过 `rootfs/etc/modprobe.d/blacklist-r8152.conf`（`blacklist r8152` + `install r8152 /bin/false`）禁用 r8152,不删除 Debian 内核包自带的 `r8152.ko`;只由 `rootfs/etc/modules-load.d/v200ai-usbnet.conf` 开机加载 `usbnet`、`cdc_ether`、`cdc_ncm`（含依赖 `mii`）。Type-A 的 USB2 信号要经过
 `phy@5210000` 的 USB3 组合 PHY,Debian 内核未启用,需外置 `phy_sun50i_usb3` 模块,
 且 PHY 必须先于 `dwc3` 加载。H6 IOMMU 也是外置模块,需早于 `sunxi_cedrus`/DRM。
 
