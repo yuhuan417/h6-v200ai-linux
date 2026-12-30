@@ -8,8 +8,13 @@ parser.add_argument('--host', default='root@192.168.60.1')
 args = parser.parse_args()
 command = r'''set -eu
 test "$(cat /sys/class/net/wlan0/operstate)" = up
-grep -q '50000000 Hz' /sys/kernel/debug/mmc0/ios
-grep -q 'sd high-speed' /sys/kernel/debug/mmc0/ios
+grep -q '150000000 Hz' /sys/kernel/debug/mmc0/ios
+grep -q 'sd uhs SDR104' /sys/kernel/debug/mmc0/ios
+test -z "$(grep -v ':.*0$' /sys/kernel/debug/mmc0/err_stats || true)"
+grep -q '150000000 Hz' /sys/kernel/debug/mmc1/ios
+grep -q 'mmc HS200' /sys/kernel/debug/mmc1/ios
+grep -q '1.80 V' /sys/kernel/debug/mmc1/ios
+test -z "$(grep -v ':.*0$' /sys/kernel/debug/mmc1/err_stats || true)"
 hostapd_cli -p /run/hostapd -i wlan0 status | grep -E '^(state|channel|vht_oper_chwidth)='
 hostapd_cli -p /run/hostapd -i wlan0 status | grep -q '^state=ENABLED$'
 hciconfig hci0
@@ -25,10 +30,30 @@ test -d /sys/module/sun8i_thermal
 test -d /sys/module/v200ai_cpufreq
 test "$(cat /sys/devices/system/cpu/cpufreq/policy0/scaling_driver)" = v200ai-clock
 grep -qw 480000 /sys/devices/system/cpu/cpufreq/policy0/scaling_available_frequencies
-grep -qw 888000 /sys/devices/system/cpu/cpufreq/policy0/scaling_available_frequencies
+grep -qw 1080000 /sys/devices/system/cpu/cpufreq/policy0/scaling_available_frequencies
+test "$(cat /sys/devices/system/cpu/cpufreq/policy0/affected_cpus)" = '0 1 2 3'
+axi_ok=0
+for _try in 1 2 3 4 5; do
+  cpux_hz=$(cat /sys/kernel/debug/clk/cpux/clk_rate)
+  axi_hz=$(cat /sys/kernel/debug/clk/axi/clk_rate)
+  if [ "$((axi_hz * 3))" -le "$((cpux_hz + 3))" ] && [ "$axi_hz" -le 360000000 ]; then
+    axi_ok=1
+    break
+  fi
+done
+test "$axi_ok" = 1
 test "$(cat /sys/class/thermal/thermal_zone0/trip_point_0_type)" = passive
-test "$(cat /sys/class/thermal/thermal_zone0/trip_point_0_temp)" = 85000
-test "$(cat /sys/class/thermal/thermal_zone0/trip_point_1_temp)" = 100000
+test "$(cat /sys/class/thermal/thermal_zone0/trip_point_0_temp)" = 90000
+test "$(cat /sys/class/thermal/thermal_zone0/trip_point_1_temp)" = 95000
+test "$(cat /sys/class/thermal/thermal_zone0/trip_point_2_temp)" = 100000
+test "$(cat /sys/class/thermal/thermal_zone0/trip_point_3_temp)" = 105000
+test "$(cat /sys/class/thermal/thermal_zone0/trip_point_4_temp)" = 110000
+test "$(cat /sys/class/thermal/thermal_zone0/trip_point_5_type)" = critical
+test "$(cat /sys/class/thermal/thermal_zone0/trip_point_5_temp)" = 115000
+test "$(cat /sys/class/thermal/cooling_device0/max_state)" = 4
+for i in 0 1 2 3 4; do
+  test "$(cat /sys/class/thermal/thermal_zone0/cdev${i}_trip_point)" = "$i"
+done
 grep -q cpufreq /sys/class/thermal/cooling_device*/type
 test -f /lib/modules/$(uname -r)/kernel/drivers/net/usb/cdc_ncm.ko
 ! lsmod | grep -q '^r8152 '
@@ -45,6 +70,8 @@ cat /sys/class/thermal/thermal_zone1/temp
 cat /sys/class/thermal/cooling_device0/cur_state
 cat /sys/kernel/debug/mmc0/ios
 cat /sys/kernel/debug/mmc0/err_stats
+cat /sys/kernel/debug/mmc1/ios
+cat /sys/kernel/debug/mmc1/err_stats
 systemctl is-active hostapd.service dnsmasq.service bluetooth.service usbgadget.service
 test "$(tr -d '\0' < /proc/device-tree/soc/usb@5100000/dr_mode)" = otg
 grep -qx ehci_platform /etc/modules-load.d/v200ai-usb0-host.conf

@@ -322,6 +322,7 @@
 			#gpio-cells = <0x03>;
 			interrupt-controller;
 			#interrupt-cells = <0x03>;
+			vcc-pc-supply = <0x48>;
 			phandle = <0x17>;
 
 			rgmii-pins {
@@ -458,7 +459,7 @@
 			interrupts = <0x00 0x24 0x04>;
 			pinctrl-names = "default";
 			pinctrl-0 = <0x18>;
-			max-frequency = <0x2faf080>;
+			max-frequency = <0x8f0d180>;
 			status = "okay";
 			#address-cells = <0x01>;
 			#size-cells = <0x00>;
@@ -467,6 +468,11 @@
 			mmc-pwrseq = <0x1a>;
 			bus-width = <0x04>;
 			non-removable;
+			sd-uhs-sdr50;
+			sd-uhs-ddr50;
+			sd-uhs-sdr104;
+			cap-sdio-irq;
+			keep-power-in-suspend;
 
 			sdio-wifi@1 {
 				reg = <0x01>;
@@ -487,13 +493,18 @@
 			interrupts = <0x00 0x25 0x04>;
 			pinctrl-names = "default";
 			pinctrl-0 = <0x1c>;
-			max-frequency = <0x3197500>;
+			max-frequency = <0x8f0d180>;
 			vmmc-supply = <0x99>;
+			vqmmc-supply = <0x48>;
 			status = "okay";
 			#address-cells = <0x01>;
 			#size-cells = <0x00>;
 			non-removable;
 			bus-width = <0x08>;
+			no-sd;
+			no-sdio;
+			mmc-ddr-1_8v;
+			mmc-hs200-1_8v;
 		};
 
 		serial@5000000 {
@@ -1060,21 +1071,49 @@
 	thermal-zones {
 
 		cpu-thermal {
-			polling-delay-passive = <0x00>;
-			polling-delay = <0x00>;
+			polling-delay-passive = <0x3e8>;
+			polling-delay = <0x3e8>;
 			thermal-sensors = <0x39 0x00>;
 
 			trips {
 
-				cpu-alert {
-					temperature = <0x14c08>;
+				cpu-alert-0 {
+					temperature = <0x15f90>;
 					hysteresis = <0x7d0>;
 					type = "passive";
 					phandle = <0x3a>;
 				};
 
-				cpu-crit {
+				cpu-alert-1 {
+					temperature = <0x17318>;
+					hysteresis = <0x7d0>;
+					type = "passive";
+					phandle = <0x49>;
+				};
+
+				cpu-alert-2 {
 					temperature = <0x186a0>;
+					hysteresis = <0x7d0>;
+					type = "passive";
+					phandle = <0x4a>;
+				};
+
+				cpu-alert-3 {
+					temperature = <0x19a28>;
+					hysteresis = <0x7d0>;
+					type = "passive";
+					phandle = <0x4b>;
+				};
+
+				cpu-alert-4 {
+					temperature = <0x1adb0>;
+					hysteresis = <0x7d0>;
+					type = "passive";
+					phandle = <0x4c>;
+				};
+
+				cpu-crit {
+					temperature = <0x1c138>;
 					hysteresis = <0x00>;
 					type = "critical";
 				};
@@ -1084,7 +1123,27 @@
 
 				map0 {
 					trip = <0x3a>;
-					cooling-device = <0x06 0xffffffff 0xffffffff 0x07 0xffffffff 0xffffffff 0x08 0xffffffff 0xffffffff 0x09 0xffffffff 0xffffffff>;
+					cooling-device = <0x06 0x01 0x01 0x07 0x01 0x01 0x08 0x01 0x01 0x09 0x01 0x01>;
+				};
+
+				map1 {
+					trip = <0x49>;
+					cooling-device = <0x06 0x02 0x02 0x07 0x02 0x02 0x08 0x02 0x02 0x09 0x02 0x02>;
+				};
+
+				map2 {
+					trip = <0x4a>;
+					cooling-device = <0x06 0x03 0x03 0x07 0x03 0x03 0x08 0x03 0x03 0x09 0x03 0x03>;
+				};
+
+				map3 {
+					trip = <0x4b>;
+					cooling-device = <0x06 0x04 0x04 0x07 0x04 0x04 0x08 0x04 0x04 0x09 0x04 0x04>;
+				};
+
+				map4 {
+					trip = <0x4c>;
+					cooling-device = <0x06 0x04 0x04 0x07 0x04 0x04 0x08 0x04 0x04 0x09 0x04 0x04>;
 				};
 			};
 		};
@@ -1188,46 +1247,6 @@
 			opp-microvolt-speed0 = <0xe57e0 0xe57e0 0x124f80>;
 			opp-microvolt-speed1 = <0xd6d80 0xd6d80 0x124f80>;
 			opp-microvolt-speed2 = <0xd6d80 0xd6d80 0x124f80>;
-		};
-
-		opp-1320000000 {
-			clock-latency-ns = <0x3b9b0>;
-			opp-hz = <0x00 0x4ead9a00>;
-			opp-microvolt-speed0 = <0xf4240 0xf4240 0x124f80>;
-			opp-microvolt-speed1 = <0xe57e0 0xe57e0 0x124f80>;
-			opp-microvolt-speed2 = <0xe57e0 0xe57e0 0x124f80>;
-		};
-
-		opp-1488000000 {
-			clock-latency-ns = <0x3b9b0>;
-			opp-hz = <0x00 0x58b11400>;
-			opp-microvolt-speed0 = <0x102ca0 0x102ca0 0x124f80>;
-			opp-microvolt-speed1 = <0xf4240 0xf4240 0x124f80>;
-			opp-microvolt-speed2 = <0xf4240 0xf4240 0x124f80>;
-		};
-
-		opp-1608000000 {
-			clock-latency-ns = <0x3b9b0>;
-			opp-hz = <0x00 0x5fd82200>;
-			opp-microvolt-speed0 = <0x10a1d0 0x10a1d0 0x124f80>;
-			opp-microvolt-speed1 = <0xfb770 0xfb770 0x124f80>;
-			opp-microvolt-speed2 = <0xfb770 0xfb770 0x124f80>;
-		};
-
-		opp-1704000000 {
-			clock-latency-ns = <0x3b9b0>;
-			opp-hz = <0x00 0x6590fa00>;
-			opp-microvolt-speed0 = <0x111700 0x111700 0x124f80>;
-			opp-microvolt-speed1 = <0x102ca0 0x102ca0 0x124f80>;
-			opp-microvolt-speed2 = <0x102ca0 0x102ca0 0x124f80>;
-		};
-
-		opp-1800000000 {
-			clock-latency-ns = <0x3b9b0>;
-			opp-hz = <0x00 0x6b49d200>;
-			opp-microvolt-speed0 = <0x11b340 0x11b340 0x124f80>;
-			opp-microvolt-speed1 = <0x10c8e0 0x10c8e0 0x124f80>;
-			opp-microvolt-speed2 = <0x10c8e0 0x10c8e0 0x124f80>;
 		};
 	};
 
@@ -1340,6 +1359,15 @@
 		regulator-always-on;
 		vin-supply = <0x19>;
 		phandle = <0x15>;
+	};
+
+	vcc-emmc-1v8 {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc-emmc-1v8";
+		regulator-min-microvolt = <0x1b7740>;
+		regulator-max-microvolt = <0x1b7740>;
+		regulator-always-on;
+		phandle = <0x48>;
 	};
 
 	wifi-pwrseq {

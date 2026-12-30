@@ -144,6 +144,9 @@ assert 'obj-m := v200ai_cpufreq.o' in (root / 'kernel/cpufreq/Makefile').read_te
 cooling = (root / 'kernel/cpufreq/v200ai_cpufreq.c').read_text()
 assert 'CPUFREQ_IS_COOLING_DEV' in cooling
 assert 'of_machine_is_compatible("custom,h6-v200ai")' in cooling
+for token in ('V200AI_CCU_CLK_AXI', 'V200AI_BSP_MAX_KHZ', '1080000U',
+              'of_clk_get_from_provider', 'cpumask_copy(policy->cpus, cpu_possible_mask)'):
+    assert token in cooling, token
 assert 'cpufreq' in (root / 'scripts/build-modules.sh').read_text()
 modules_load = [line.strip() for line in (root / 'rootfs/etc/modules-load.d/v200ai-cpufreq.conf').read_text().splitlines()
                 if line.strip() and not line.lstrip().startswith('#')]
@@ -200,5 +203,29 @@ i2c_gpio_blk = dts_text.split('i2c-gpio {', 1)[1].split('};', 1)[0]
 assert 'scl-gpios = <0x17 0x03 0x19 0x06>;' in i2c_gpio_blk
 assert 'sda-gpios = <0x17 0x03 0x1a 0x06>;' in i2c_gpio_blk
 assert 'simple-audio-card,name = "sun50i-h6-hdmi";' in dts_text
+# SDIO WiFi 150 MHz UHS-I SDR104, eMMC 150 MHz HS200 (1.8 V), 5-OPP 1080 MHz & cpu-thermal.
+mmc1_blk = dts_text.split('mmc@4021000 {', 1)[1].split('sdio-wifi@1 {', 1)[0]
+for prop in ('max-frequency = <0x8f0d180>;', 'sd-uhs-sdr50;', 'sd-uhs-ddr50;',
+             'sd-uhs-sdr104;', 'cap-sdio-irq;', 'keep-power-in-suspend;'):
+    assert prop in mmc1_blk, (prop, mmc1_blk)
+vcc_emmc_blk = dts_text.split('\n\tvcc-emmc-1v8 {', 1)[1].split('};', 1)[0]
+assert 'regulator-min-microvolt = <0x1b7740>;' in vcc_emmc_blk and 'phandle = <0x48>;' in vcc_emmc_blk
+assert 'vcc-pc-supply = <0x48>;' in dts_text.split('pinctrl@300b000 {', 1)[1].split('rgmii-pins {', 1)[0]
+mmc2_blk = dts_text.split('mmc@4022000 {', 1)[1].split('};', 1)[0]
+for prop in ('max-frequency = <0x8f0d180>;', 'vqmmc-supply = <0x48>;',
+             'no-sd;', 'no-sdio;', 'mmc-ddr-1_8v;', 'mmc-hs200-1_8v;'):
+    assert prop in mmc2_blk, (prop, mmc2_blk)
+opp_blk = dts_text.split('opp-table-cpu {', 1)[1].split('\n\t};', 1)[0]
+assert 'opp-1080000000 {' in opp_blk
+for gone in ('opp-1320000000', 'opp-1488000000', 'opp-1608000000',
+             'opp-1704000000', 'opp-1800000000'):
+    assert gone not in opp_blk, gone
+cpu_therm_blk = dts_text.split('cpu-thermal {', 1)[1].split('gpu-thermal {', 1)[0]
+for token in ('polling-delay-passive = <0x3e8>;', 'polling-delay = <0x3e8>;',
+              'temperature = <0x15f90>;', 'temperature = <0x17318>;',
+              'temperature = <0x186a0>;', 'temperature = <0x19a28>;',
+              'temperature = <0x1adb0>;', 'temperature = <0x1c138>;',
+              'type = "critical";'):
+    assert token in cpu_therm_blk, token
 print('PASS: script syntax, links, DTS/NVRAM, environment CRC, guard.bin latch, one-shot p2ums p2-only UMS, Image/initrd/DTB/booti UMS fallbacks, p1 FAT32 head, '
-      'fixed BT configuration, CPU frequency/thermal, USB-NIC CDC-NCM, USB0 OTG/DHCP and BSP DTS alignment')
+      'fixed BT configuration, SDIO SDR104/eMMC HS200, CPU frequency/thermal (1080 MHz + AXI /3), USB-NIC CDC-NCM, USB0 OTG/DHCP and BSP DTS alignment')

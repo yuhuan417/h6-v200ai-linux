@@ -391,7 +391,7 @@ BCM4335 是 combo 芯片，WL 与 BT 共享 PMU、常电域与时钟请求。此
 
 | 时刻 | 事件 | 谁做的 | 判据 |
 | --- | --- | --- | --- |
-| T0 | `mmc-pwrseq` 接管真 `WL_REG_ON`（`PD22`），SDIO 4-bit / SD-HS / 50 MHz 枚举 | 内核 + DTB | `gpio-118 (\|reset) out hi ACTIVE LOW`、`mmc0: new high speed SDIO card` |
+| T0 | `mmc-pwrseq` 接管真 `WL_REG_ON`（`PD22`），SDIO 4-bit / UHS-I SDR104 / 150 MHz 与 eMMC 8-bit / HS200 / 150 MHz（`vcc-pc-supply` 1.8 V）枚举 | 内核 + DTB | `gpio-118 (\|reset) out hi ACTIVE LOW`、`mmc1: new HS200 MMC card`、`mmc0: new ultra high speed SDR104 SDIO card` |
 | T1 | `v200ai-hci-uart.conf` 在 `cmac` / RNG 之后提前加载 `hci_uart`（~5.0 s）；udev 加载 `brcmfmac`（`kso_enable=0`，`6.30.171.24.64`，~6.3 s） | `systemd-modules-load` + udev | `SR regs initialized, KSO sleep disabled (kso_enable=0, idletime=1)`、`version 6.30.171.24.64 (B0 Station/P2P)`；BT `build 0327` → `BT sleep (0xfc27) disabled`（~12.6 s） |
 | T1 | `usbgadget.service` 建 ACM+NCM 并将 `musb` 切回 `peripheral`，管理通道 `192.168.60.1` 就绪 | `After=systemd-modules-load local-fs`（已先加载 `ehci_platform`/`ohci_platform`） | `cat /sys/class/udc/*/device/mode` = `b_peripheral`、`ip -4 addr show usb0` |
 | T2 | `bluetooth.service`（`AutoEnable=true`）自动拉起 `hci0` | systemd + bluez | `hciconfig hci0` 显示 `UP RUNNING` |
@@ -422,10 +422,15 @@ BCM4335 是 combo 芯片，WL 与 BT 共享 PMU、常电域与时钟请求。此
 
 ### 6.2 CPU 频率与温控
 
-`sun8i_thermal` 提供温区,`v200ai_cpufreq`(外置模块)把 CPU 时钟注册成 cooling device,
-接管 DTB 里已有的 85 °C 被动降频与 100 °C critical。因为本板无物理 PMIC(对齐 BSP `axpdummy`,
-已移除 `i2c@7081400/pmic@36`,仅保留固定稳压 `vdd-cpu`/`vdd-gpu`),
-**只降频不调压,也不改 DTB 和 governor**。加载顺序是硬要求:先 `sun8i_thermal`(温区),
+`sun8i_thermal` 提供温区,`v200ai_cpufreq`(外置模块)把 4 核共享的 CPU 时钟注册成单个 `policy0` 与 cooling device,
+优先从 DTB `opp-table-cpu` 读取 **480 / 720 / 816 / 888 / 1080 MHz** 5 档（解析失败时回退静态 5 档表）,
+沿用默认 `schedutil` 动态升降频省电策略（对应 BSP `interactive`,不做内核 CPU hotplug）。
+加载前将 `CLK_AXI`（CCU 索引 22）设为 **`/3`** 分频（对齐 BSP `axi-bus-divide-ratio = 3`）并回读校验,
+失败时自动钳位至 888 MHz;并设 1080 MHz 硬顶棚（1320/1488 MHz 在无 PMIC 固定 `vdd-cpu` 下余量不足）,
+支持可选参数 `max_freq_khz`。DTB `cpu-thermal` 配置 **1000 ms 原生轮询**、`90 / 95 / 100 / 105 / 110 °C`
+分级降频（`state 1/2/3/4/4` → `888/816/720/480/480 MHz`）与 `115 °C` critical（旧 DTB 全 0 轮询时自动启用 1 s 回退轮询）。
+因为本板无物理 PMIC(对齐 BSP `axpdummy`,已移除 `i2c@7081400/pmic@36`,仅保留固定稳压 `vdd-cpu`/`vdd-gpu`),
+**只调时钟不调压**。加载顺序是硬要求:先 `sun8i_thermal`(温区),
 后 `v200ai_cpufreq`(cooling device),对应 `rootfs/etc/modules-load.d/v200ai-cpufreq.conf`。
 
 ### 6.3 Type-A USB 网卡(RTL8156,CDC-NCM)
@@ -504,7 +509,8 @@ headers 只用于编译:脚本从 chroot 里 `apt-get download` 同版本 header
 ### 7.1 v200ai_cpufreq
 
 `kernel/cpufreq/` 单文件、无外部依赖,产物 `dist/modules/cpufreq/v200ai_cpufreq.ko`。
-它复用内核已有的 CPU 时钟驱动和 DTB 温区,**不访问 PMIC、不改 DTB、不改 governor**,
+它复用内核已有的 CPU 时钟驱动（经 `of_clk_get_from_provider` 设置 `CLK_AXI` `/3`）和 DTB 温区,
+**不访问 PMIC、不调压、不改 governor**,
 所以不需要重编内核:`kernel/config-6.1.0-54-arm64` 里 `CONFIG_CPU_FREQ`、
 `CONFIG_CPU_FREQ_GOV_SCHEDUTIL`、`CONFIG_CPU_FREQ_THERMAL`、`CONFIG_THERMAL_OF` 已开启,
 `CONFIG_SUN8I_THERMAL=m` 由 Debian 原包提供。
@@ -529,8 +535,7 @@ rm -f /lib/modules/$(uname -r)/extra/v200ai_cpufreq.ko
 depmod -a
 ```
 
-卸载后 CPU 停在当时频率,不会自动回升;温度传感器保持工作。重新加载会以当时的时钟作为新上限,
-所以低温态重载得到更低上限,整机重新上电才回到 888 MHz。
+卸载后 CPU 停在当时频率,不会自动回升;温度传感器保持工作。重新加载会重新读取 DTB OPP 与硬上限（默认 1080 MHz,可用 `max_freq_khz=` 进一步收紧）并校验 `CLK_AXI` `/3` 分频。
 
 ### 7.2 brcmfmac(替换发行版模块)
 
