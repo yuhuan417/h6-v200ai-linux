@@ -51,6 +51,18 @@ grep -qx ehci_platform /etc/modules-load.d/v200ai-usb0-host.conf
 grep -qx ohci_platform /etc/modules-load.d/v200ai-usb0-host.conf
 test "$(cat /sys/class/udc/*/device/mode)" = b_peripheral
 test "$(cat /sys/class/udc/*/state)" = configured
+grep -qx dhcp-authoritative /run/usb0-dhcp.conf
+test -z "$(cat /sys/kernel/debug/devices_deferred)"
+readlink -f /sys/class/watchdog/watchdog0/device | grep -q '30090a0\.watchdog'
+readlink -f /sys/class/pwm/pwmchip0/device | grep -q '7020c00\.pwm'
+test "$(cat /sys/class/pwm/pwmchip0/npwm)" = 1
+grep -q '^gpio-keys$' /sys/class/input/event*/device/name
+grep -q 'sun50i-h6-hdmi' /proc/asound/cards
+test -c /dev/dri/renderD128
+readlink -f /sys/class/i2c-adapter/i2c-1/device | grep -q '5002400\.i2c'
+for a in /sys/class/i2c-adapter/i2c-*; do readlink -f "$a/device"; done | grep -q '/i2c-gpio$'
+grep -q '|vcc-usb3-vbus' /sys/kernel/debug/gpio
+grep -q '|recovery' /sys/kernel/debug/gpio
 systemctl --failed --no-pager
 systemd-analyze
 '''

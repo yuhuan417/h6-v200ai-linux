@@ -119,6 +119,9 @@ if [ -n "$IF" ]; then
 # USB gadget 网卡（Type-C）的 DHCP —— 由 usbgadget.sh 生成
 interface=$IF
 bind-interfaces
+# /run 下的租约表每次重启都会清空；开启权威模式后，宿主（Windows）重新枚举网卡
+# 发来的 INIT-REBOOT DHCPREQUEST 会立刻收到 DHCPACK/NAK，避免等待 ~40 秒超时。
+dhcp-authoritative
 dhcp-range=192.168.60.10,192.168.60.100,255.255.255.0,12h
 port=0
 dhcp-leasefile=/run/dnsmasq-usb0.leases

@@ -360,7 +360,7 @@ STA 凭据、没有蓝牙配对记录,ssh 需要自行放公钥或设密码。
 - 自建模块未签名,内核带 O/E taint(未启用强制签名);
 - Cedrus 属 staging 驱动;部分 regulator 是 dummy provider,DT 声明不等于物理电压;
 - WiFi STA 与 AP 单独可用,**当前固件/驱动组合不支持 STA+AP 并发**;
-- 红外接收不可用:DTS 里 `ir@7040000` 是 `status = "okay"`,但 Debian 未编
+- 红外接收不可用:DTS 已对齐 BSP 将 `ir@7040000` 设为 `status = "disabled"`,且 Debian 未编
   `CONFIG_IR_SUNXI`,本镜像也不外置该模块(已确认不需要红外遥控);
 - `CONFIG_SND_SUN4I_SPDIF` 未编,但 DTS 的 `spdif@5093000` 是 `status = "disabled"`,无影响。
 
@@ -411,7 +411,7 @@ BCM4335 是 combo 芯片，WL 与 BT 共享 PMU、常电域与时钟请求。此
 - `blacklist btsdio`:它会绑 SDIO function 3 造"幽灵 hci0",`hciconfig hci0 up` 会把 WiFi 搞崩;
 - `options hci_uart v200ai_speed=1500000 v200ai_no_sleep=1`:保证下载前不提前切速、**切速后的 50 ms 等待不能删**,并禁用 `0xfc27` BT UART LPM 睡眠避免运行态打死闲置 WiFi SDIO;
 - `cmac`、`jitterentropy_rng`、`drbg` 必须早于 `hci_uart`/bluetooth 加载（`v200ai-hci-uart.conf` 文件名必须排在 `v200ai-bt-crypto.conf` 与 `v200ai-crypto-rng.conf` 之后），用于 ECDH p256 自检与 BLE 安全配对；
-- Type-C USB0（H6 `phy0_dual_route`）：`usb@5100000` 为 `dr_mode = "otg"`，`ehci0`（`usb@5101000`）与 `ohci0`（`usb@5101400`）为 `status = "okay"`。`ehci-platform` 探测时会把 `phy0` 切到 HOST，因此由 `v200ai-usb0-host.conf` 在 `usbgadget.service` 之前提前加载 `ehci_platform`/`ohci_platform`，再由 `usbgadget.sh` 绑完 UDC 后写 `peripheral` 到 `/sys/class/udc/$UDCNAME/device/mode` 切回 gadget；运行时如需 Type-C Host，可写 `echo host > /sys/class/udc/*/device/mode`，用完写回 `peripheral`；
+- Type-C USB0（H6 `phy0_dual_route`）：`usb@5100000` 为 `dr_mode = "otg"`，`ehci0`（`usb@5101000`）与 `ohci0`（`usb@5101400`）为 `status = "okay"`。`ehci-platform` 探测时会把 `phy0` 切到 HOST，因此由 `v200ai-usb0-host.conf` 在 `usbgadget.service` 之前提前加载 `ehci_platform`/`ohci_platform`，再由 `usbgadget.sh` 绑完 UDC 后写 `peripheral` 到 `/sys/class/udc/$UDCNAME/device/mode` 切回 gadget；`/run/usb0-dhcp.conf` 开启 `dhcp-authoritative`（`/run` 租约表重启清空时仍立即回应 `INIT-REBOOT` `DHCPREQUEST`，避免宿主约 40 s 超时）；运行时如需 Type-C Host，可写 `echo host > /sys/class/udc/*/device/mode`，用完写回 `peripheral`；
 - `v200ai-wlan-ctl.sh` 里的 `wait_bt_ready()` 必须使用同步 ioctl 的 `hciconfig hci0 </dev/null`（检查存在非全零 `BD Address:` 且不含 `INIT`）；不能改用 `btmgmt info`，后者在 systemd 默认 `StandardInput=null` 下会空输出退出 `rc=0` 并误触发 20 s 超时；
 - WiFi 判活只看 `channel` 行——固件卡死时 `iw` 仍返回 0;
 - `systemd-networkd` 通过 `WLANInterfaceType=ap`（`25-wlan0-ap.network`）与 `WLANInterfaceType=station`（`25-wlan0-sta.network`）按模式分流，彻底消除 AP 模式下向自身 dnsmasq 请求 DHCP 的冲突；但 systemd 252 变更接口模式后需要 `networkctl reconfigure wlan0` 触发重匹配；
@@ -423,7 +423,8 @@ BCM4335 是 combo 芯片，WL 与 BT 共享 PMU、常电域与时钟请求。此
 ### 6.2 CPU 频率与温控
 
 `sun8i_thermal` 提供温区,`v200ai_cpufreq`(外置模块)把 CPU 时钟注册成 cooling device,
-接管 DTB 里已有的 85 °C 被动降频与 100 °C critical。因为 AXP805/806 供电未验证,
+接管 DTB 里已有的 85 °C 被动降频与 100 °C critical。因为本板无物理 PMIC(对齐 BSP `axpdummy`,
+已移除 `i2c@7081400/pmic@36`,仅保留固定稳压 `vdd-cpu`/`vdd-gpu`),
 **只降频不调压,也不改 DTB 和 governor**。加载顺序是硬要求:先 `sun8i_thermal`(温区),
 后 `v200ai_cpufreq`(cooling device),对应 `rootfs/etc/modules-load.d/v200ai-cpufreq.conf`。
 

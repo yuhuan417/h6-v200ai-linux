@@ -170,5 +170,35 @@ usb0_host_load = [line.strip() for line in (root / 'rootfs/etc/modules-load.d/v2
 assert usb0_host_load == ['ehci_platform', 'ohci_platform'], usb0_host_load
 usbgadget = (root / 'rootfs/usr/local/bin/usbgadget.sh').read_text()
 assert '/sys/class/udc/$UDCNAME/device/mode' in usbgadget and 'echo peripheral > "$MODE_FILE"' in usbgadget
+assert '\ndhcp-authoritative\n' in usbgadget
+# BSP-aligned mainline DTS hardware definitions (13 items).
+for node, expected in (
+    ('watchdog@30090a0 {', 'status = "okay";'),
+    ('watchdog@7020400 {', 'status = "disabled";'),
+    ('pwm@300a000 {', 'status = "disabled";'),
+    ('pwm@7020c00 {', 'status = "okay";'),
+    ('mmc@4020000 {', 'status = "disabled";'),
+    ('ir@7040000 {', 'status = "disabled";'),
+    ('i2c@7081400 {', 'status = "disabled";'),
+    ('serial@5000c00 {', 'status = "okay";'),
+    ('i2c@5002400 {', 'status = "okay";'),
+    ('i2s@5091000 {', 'status = "okay";'),
+):
+    blk = dts_text.split(node, 1)[1].split('};', 1)[0]
+    assert expected in blk, (node, expected, blk)
+assert 'pmic@36' not in dts_text
+assert 'function = "s_pwm";' in dts_text and 'pins = "PL8";' in dts_text
+assert 'uart0-pf-pins {' in dts_text and 'pins = "PF2", "PF4";' in dts_text
+assert 'uart3-pins {' in dts_text and 'pins = "PD23", "PD24";' in dts_text
+assert 'clock-frequency = <0x30d40>;' in dts_text.split('i2c@5002400 {', 1)[1].split('};', 1)[0]
+for node in ('vdd-cpu {', 'vdd-gpu {', 'vcc-usb3-vbus {', 'gpio-keys {', 'i2c-gpio {', 'hdmi-sound {'):
+    assert f'\n\t{node}\n' in dts_text, node
+assert 'gpio = <0x1b 0x00 0x05 0x00>;' in dts_text.split('vcc-usb3-vbus {', 1)[1].split('};', 1)[0]
+gpio_keys_blk = dts_text.split('gpio-keys {', 1)[1].split('\n\t};', 1)[0]
+assert 'pinctrl-0' not in gpio_keys_blk and 'gpios = <0x1b 0x00 0x02 0x01>;' in gpio_keys_blk
+i2c_gpio_blk = dts_text.split('i2c-gpio {', 1)[1].split('};', 1)[0]
+assert 'scl-gpios = <0x17 0x03 0x19 0x06>;' in i2c_gpio_blk
+assert 'sda-gpios = <0x17 0x03 0x1a 0x06>;' in i2c_gpio_blk
+assert 'simple-audio-card,name = "sun50i-h6-hdmi";' in dts_text
 print('PASS: script syntax, links, DTS/NVRAM, environment CRC, guard.bin latch, one-shot p2ums p2-only UMS, Image/initrd/DTB/booti UMS fallbacks, p1 FAT32 head, '
-      'fixed BT configuration, CPU frequency/thermal and USB-NIC CDC-NCM wiring')
+      'fixed BT configuration, CPU frequency/thermal, USB-NIC CDC-NCM, USB0 OTG/DHCP and BSP DTS alignment')

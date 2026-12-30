@@ -24,7 +24,8 @@
 - 保留 CPU 温控默认能力：`sun8i_thermal` → `v200ai_cpufreq` 的加载顺序，阈值只在 DTB，
   模块只降频不调压；不得为提频去掉上限或启用依赖 PMIC 的 DVFS。
 - Type-A USB 网卡保留 CDC-NCM 路径：通过 `blacklist-r8152.conf`（`blacklist r8152` + `install r8152 /bin/false`）禁用 r8152（其 cfgselector 会切到 vendor config 并初始化失败），不删除 Debian 内核包自带文件，只装/加载 mii/usbnet/cdc_ether/cdc_ncm。
-- Type-C USB0 保留 OTG 配置：`usb@5100000` 为 `dr_mode = "otg"` 且 `usb@5101000`（`ehci0`）/`usb@5101400`（`ohci0`）为 `status = "okay"`；`/etc/modules-load.d/v200ai-usb0-host.conf` 在 `usbgadget.service` 之前加载 `ehci_platform`、`ohci_platform`，`usbgadget.sh` 绑定 UDC 后将 `/sys/class/udc/$UDCNAME/device/mode` 切回 `peripheral`。
+- Type-C USB0 保留 OTG 配置：`usb@5100000` 为 `dr_mode = "otg"` 且 `usb@5101000`（`ehci0`）/`usb@5101400`（`ohci0`）为 `status = "okay"`；`/etc/modules-load.d/v200ai-usb0-host.conf` 在 `usbgadget.service` 之前加载 `ehci_platform`、`ohci_platform`，`usbgadget.sh` 绑定 UDC 后将 `/sys/class/udc/$UDCNAME/device/mode` 切回 `peripheral`，且 `/run/usb0-dhcp.conf` 保留 `dhcp-authoritative` 避免宿主重启重枚举等待 DHCP 超时。
+- BSP 对齐的 DTS 约束：保持 `pwm@300a000` 为 `disabled`（避免占用 `PD22` `WL_REG_ON`），`PL8` 走 `pwm@7020c00`（`R_PWM`/`s_pwm`）；保持 `i2c@7081400` 禁用且无 `pmic@36`，以固定稳压 `vdd-cpu`/`vdd-gpu` 供 `cpu@0` 与 `panfrost` 使用（不得启用依赖 PMIC 的 CPU DVFS）；保持 `mmc@4020000` 与 `ir@7040000` 禁用，`serial@5000000` 走 `PF2`/`PF4`，`serial@5000c00`（`PD23`/`PD24`）、`i2c@5002400`（`PH5`/`PH6`）、`i2c-gpio`（`PD25`/`PD26`）、`vcc-usb3-vbus`（`PL5`）、`gpio-keys`（`PL2`，不挂 `pinctrl-0` 以避开 `strict` 冲突）、`hdmi-sound`（`i2s@5091000`）与 `watchdog@30090a0`（禁用 `watchdog@7020400`）按封版保留；`PL4`/`PL7` 保留给 `gpio-leds`（默认 `off`）。
 - 保留启动载荷加载失败时的 UMS 回落与 initramfs klibc chroot 恢复路径。
 - 启动闩用 p1 上的 `guard.bin`：U-Boot 启动前 `fatwrite` 创建，Linux 启动成功后由
   `v200ai-latch.service` 删除（`RequiresMountsFor=/boot/firmware`）；引导失败时闩保留，
