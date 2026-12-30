@@ -24,6 +24,7 @@
 - 保留 CPU 温控默认能力：`sun8i_thermal` → `v200ai_cpufreq` 的加载顺序，阈值只在 DTB，
   模块只降频不调压；不得为提频去掉上限或启用依赖 PMIC 的 DVFS。
 - Type-A USB 网卡保留 CDC-NCM 路径：通过 `blacklist-r8152.conf`（`blacklist r8152` + `install r8152 /bin/false`）禁用 r8152（其 cfgselector 会切到 vendor config 并初始化失败），不删除 Debian 内核包自带文件，只装/加载 mii/usbnet/cdc_ether/cdc_ncm。
+- Type-C USB0 保留 OTG 配置：`usb@5100000` 为 `dr_mode = "otg"` 且 `usb@5101000`（`ehci0`）/`usb@5101400`（`ohci0`）为 `status = "okay"`；`/etc/modules-load.d/v200ai-usb0-host.conf` 在 `usbgadget.service` 之前加载 `ehci_platform`、`ohci_platform`，`usbgadget.sh` 绑定 UDC 后将 `/sys/class/udc/$UDCNAME/device/mode` 切回 `peripheral`。
 - 保留启动载荷加载失败时的 UMS 回落与 initramfs klibc chroot 恢复路径。
 - 启动闩用 p1 上的 `guard.bin`：U-Boot 启动前 `fatwrite` 创建，Linux 启动成功后由
   `v200ai-latch.service` 删除（`RequiresMountsFor=/boot/firmware`）；引导失败时闩保留，

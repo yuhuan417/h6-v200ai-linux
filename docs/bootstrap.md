@@ -393,7 +393,7 @@ BCM4335 是 combo 芯片，WL 与 BT 共享 PMU、常电域与时钟请求。此
 | --- | --- | --- | --- |
 | T0 | `mmc-pwrseq` 接管真 `WL_REG_ON`（`PD22`），SDIO 4-bit / SD-HS / 50 MHz 枚举 | 内核 + DTB | `gpio-118 (\|reset) out hi ACTIVE LOW`、`mmc0: new high speed SDIO card` |
 | T1 | `v200ai-hci-uart.conf` 在 `cmac` / RNG 之后提前加载 `hci_uart`（~5.0 s）；udev 加载 `brcmfmac`（`kso_enable=0`，`6.30.171.24.64`，~6.3 s） | `systemd-modules-load` + udev | `SR regs initialized, KSO sleep disabled (kso_enable=0, idletime=1)`、`version 6.30.171.24.64 (B0 Station/P2P)`；BT `build 0327` → `BT sleep (0xfc27) disabled`（~12.6 s） |
-| T1 | `usbgadget.service` 建 ACM+NCM，管理通道 `192.168.60.1` 就绪 | `After=systemd-modules-load local-fs` | `ip -4 addr show usb0` |
+| T1 | `usbgadget.service` 建 ACM+NCM 并将 `musb` 切回 `peripheral`，管理通道 `192.168.60.1` 就绪 | `After=systemd-modules-load local-fs`（已先加载 `ehci_platform`/`ohci_platform`） | `cat /sys/class/udc/*/device/mode` = `b_peripheral`、`ip -4 addr show usb0` |
 | T2 | `bluetooth.service`（`AutoEnable=true`）自动拉起 `hci0` | systemd + bluez | `hciconfig hci0` 显示 `UP RUNNING` |
 | T3 | `hostapd.service`（默认 `enabled`，通过 `drop-in` 前台托管）：`prep-ap` 先经 `hciconfig hci0 </dev/null` 等 `hci0` 退出 `INIT`（~12.8 s 放行）→ `hostapd /etc/hostapd/hostapd.conf`（~19.1 s `AP-ENABLED`，0 次 `sdio-reset`）→ `ready-ap` 等 `state=ENABLED` 并 `networkctl reconfigure wlan0` → `25-wlan0-ap.network` 配 `192.168.50.1/24` + `IPForward` + `IPMasquerade` → `Wants=` 拉起 `dnsmasq.service` 与 `v200ai-ap-watchdog.timer`;异常由 `Restart=on-failure` + `prep-ap` 自愈(不配置 `OnFailure=wpa_supplicant@wlan0.service`,避免无 STA 配置时残留 failed 单元或误切模式) | `After=systemd-networkd wlan0.device` | `ssid v200ai`、`channel 149 (5745 MHz), width: 80 MHz` |
 | T4 | `v200ai-bt-pan.timer` 默认不启用,启用后每 20 s 在 `bnep0` 缺失时触发 `v200ai-bt-pan.service` 连接 iPhone PAN(`25-bnep0.network` 自动 DHCP) | — | — |
@@ -411,6 +411,7 @@ BCM4335 是 combo 芯片，WL 与 BT 共享 PMU、常电域与时钟请求。此
 - `blacklist btsdio`:它会绑 SDIO function 3 造"幽灵 hci0",`hciconfig hci0 up` 会把 WiFi 搞崩;
 - `options hci_uart v200ai_speed=1500000 v200ai_no_sleep=1`:保证下载前不提前切速、**切速后的 50 ms 等待不能删**,并禁用 `0xfc27` BT UART LPM 睡眠避免运行态打死闲置 WiFi SDIO;
 - `cmac`、`jitterentropy_rng`、`drbg` 必须早于 `hci_uart`/bluetooth 加载（`v200ai-hci-uart.conf` 文件名必须排在 `v200ai-bt-crypto.conf` 与 `v200ai-crypto-rng.conf` 之后），用于 ECDH p256 自检与 BLE 安全配对；
+- Type-C USB0（H6 `phy0_dual_route`）：`usb@5100000` 为 `dr_mode = "otg"`，`ehci0`（`usb@5101000`）与 `ohci0`（`usb@5101400`）为 `status = "okay"`。`ehci-platform` 探测时会把 `phy0` 切到 HOST，因此由 `v200ai-usb0-host.conf` 在 `usbgadget.service` 之前提前加载 `ehci_platform`/`ohci_platform`，再由 `usbgadget.sh` 绑完 UDC 后写 `peripheral` 到 `/sys/class/udc/$UDCNAME/device/mode` 切回 gadget；运行时如需 Type-C Host，可写 `echo host > /sys/class/udc/*/device/mode`，用完写回 `peripheral`；
 - `v200ai-wlan-ctl.sh` 里的 `wait_bt_ready()` 必须使用同步 ioctl 的 `hciconfig hci0 </dev/null`（检查存在非全零 `BD Address:` 且不含 `INIT`）；不能改用 `btmgmt info`，后者在 systemd 默认 `StandardInput=null` 下会空输出退出 `rc=0` 并误触发 20 s 超时；
 - WiFi 判活只看 `channel` 行——固件卡死时 `iw` 仍返回 0;
 - `systemd-networkd` 通过 `WLANInterfaceType=ap`（`25-wlan0-ap.network`）与 `WLANInterfaceType=station`（`25-wlan0-sta.network`）按模式分流，彻底消除 AP 模式下向自身 dnsmasq 请求 DHCP 的冲突；但 systemd 252 变更接口模式后需要 `networkctl reconfigure wlan0` 触发重匹配；

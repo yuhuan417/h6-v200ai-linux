@@ -46,6 +46,11 @@ cat /sys/class/thermal/cooling_device0/cur_state
 cat /sys/kernel/debug/mmc0/ios
 cat /sys/kernel/debug/mmc0/err_stats
 systemctl is-active hostapd.service dnsmasq.service bluetooth.service usbgadget.service
+test "$(tr -d '\0' < /proc/device-tree/soc/usb@5100000/dr_mode)" = otg
+grep -qx ehci_platform /etc/modules-load.d/v200ai-usb0-host.conf
+grep -qx ohci_platform /etc/modules-load.d/v200ai-usb0-host.conf
+test "$(cat /sys/class/udc/*/device/mode)" = b_peripheral
+test "$(cat /sys/class/udc/*/state)" = configured
 systemctl --failed --no-pager
 systemd-analyze
 '''

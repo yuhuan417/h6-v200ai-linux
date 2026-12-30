@@ -14,7 +14,7 @@ Allwinner H6 / IT-LINK IT6335（BCM4335）主板的 Debian Linux 适配与维护
 | WiFi | brcmfmac，SDIO **50 MHz 单沿 / 4-bit / SD High Speed**，`WL_REG_ON=PD22`，`kso_enable=0` |
 | AP | 5 GHz ch149 / VHT80，SSID `v200ai`，地址 `192.168.50.1` |
 | 蓝牙 | UART1，**1.5 Mbps / 8N2**；经 `modules-load.d` 提前加载（115200 下载补丁，切速后等待 50 ms），`hostapd` 等待 `hci0` 初始化完成后再起 AP |
-| Type-C | MUSB，CDC-ACM 串口 `ttyGS0` + CDC-NCM 网络 `192.168.60.1` |
+| Type-C | MUSB OTG（`dr_mode=otg` + `ehci0`/`ohci0`），开机由 `usbgadget.sh` 切回 `peripheral` 提供 CDC-ACM 串口 `ttyGS0` + CDC-NCM 网络 `192.168.60.1`，运行时可写 `/sys/class/udc/*/device/mode` 动态切换 `host`/`peripheral` |
 | Type-A | DWC3 + H6 USB3 PHY + xHCI，历史 USB 存储枚举及读取已验证 |
 | Type-A USB 网卡 | Realtek RTL8156（`0bda:8156`）走 CDC-NCM 驱动成以太口；厂商模式 r8152 初始化失败，USB2 480 Mbps，以太吞吐未测 |
 | 视频 | Cedrus / V4L2，IOMMU 与依赖已加载，`/dev/video0` 注册；未做完整编解码性能认证 |

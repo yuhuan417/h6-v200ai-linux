@@ -665,7 +665,7 @@
 			phy-names = "usb";
 			extcon = <0x25 0x00>;
 			status = "okay";
-			dr_mode = "peripheral";
+			dr_mode = "otg";
 		};
 
 		phy@5100400 {
@@ -691,7 +691,7 @@
 			resets = <0x02 0x30 0x02 0x32>;
 			phys = <0x25 0x00>;
 			phy-names = "usb";
-			status = "disabled";
+			status = "okay";
 		};
 
 		usb@5101400 {
@@ -702,7 +702,7 @@
 			resets = <0x02 0x30>;
 			phys = <0x25 0x00>;
 			phy-names = "usb";
-			status = "disabled";
+			status = "okay";
 		};
 
 		usb@5200000 {

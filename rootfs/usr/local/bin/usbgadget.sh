@@ -17,6 +17,7 @@ status() {
   echo "== gadget 状态 =="
   echo "  UDC        : $(ls /sys/class/udc/ 2>/dev/null | tr '\n' ' ')"
   echo "  state      : $(cat /sys/class/udc/*/state 2>/dev/null)"
+  echo "  OTG mode   : $(cat /sys/class/udc/*/device/mode 2>/dev/null)"
   echo "  gadget dir : $([ -d $G ] && echo 存在 || echo 不存在)"
   [ -d "$G" ] && echo "  UDC(绑)    : '$(cat $G/UDC 2>/dev/null)'"
   [ -d "$G" ] && echo "  functions  : $(ls $G/functions/ 2>/dev/null | tr '\n' ' ')"
@@ -82,6 +83,13 @@ log "--- 3. 绑定 UDC ---"
 UDCNAME=$(ls /sys/class/udc | head -1)
 [ -n "$UDCNAME" ] || { log "!! 没有 UDC"; exit 1; }
 echo "$UDCNAME" > UDC || { log "!! 绑 UDC 失败"; exit 1; }
+# USB0 设为 dr_mode="otg" 且启用 ehci0/ohci0 时，ehci-platform 探测会把 phy0 切到 HOST，
+# 绑完 UDC 后把 musb 显式切回 peripheral，恢复物理 Type-C 的 gadget（ACM+NCM）连接。
+MODE_FILE="/sys/class/udc/$UDCNAME/device/mode"
+if [ -w "$MODE_FILE" ] && [ "$(cat "$MODE_FILE" 2>/dev/null)" != "b_peripheral" ]; then
+  echo peripheral > "$MODE_FILE" 2>/dev/null || true
+  log "    OTG mode: $(cat "$MODE_FILE" 2>/dev/null)"
+fi
 log "    UDC=$UDCNAME  state=$(cat /sys/class/udc/*/state 2>/dev/null)"
 # Device registration is normally synchronous, but bound the asynchronous case.
 for ((i=0; i<100; i++)); do

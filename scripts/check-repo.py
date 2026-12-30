@@ -159,5 +159,16 @@ usbnet_load = [line.strip() for line in (root / 'rootfs/etc/modules-load.d/v200a
 assert usbnet_load == ['usbnet', 'cdc_ether', 'cdc_ncm'], usbnet_load
 r8152_bl = (root / 'rootfs/etc/modprobe.d/blacklist-r8152.conf').read_text()
 assert 'blacklist r8152' in r8152_bl and 'install r8152 /bin/false' in r8152_bl
+# Type-C USB0 OTG：ehci0/ohci0 开启且提前加载，usbgadget.sh 绑 UDC 后切回 peripheral。
+usb0_block = dts_text.split('usb@5100000 {', 1)[1].split('};', 1)[0]
+assert 'dr_mode = "otg";' in usb0_block, usb0_block
+for node in ('usb@5101000 {', 'usb@5101400 {'):
+    blk = dts_text.split(node, 1)[1].split('};', 1)[0]
+    assert 'status = "okay";' in blk, (node, blk)
+usb0_host_load = [line.strip() for line in (root / 'rootfs/etc/modules-load.d/v200ai-usb0-host.conf').read_text().splitlines()
+                  if line.strip() and not line.lstrip().startswith('#')]
+assert usb0_host_load == ['ehci_platform', 'ohci_platform'], usb0_host_load
+usbgadget = (root / 'rootfs/usr/local/bin/usbgadget.sh').read_text()
+assert '/sys/class/udc/$UDCNAME/device/mode' in usbgadget and 'echo peripheral > "$MODE_FILE"' in usbgadget
 print('PASS: script syntax, links, DTS/NVRAM, environment CRC, guard.bin latch, one-shot p2ums p2-only UMS, Image/initrd/DTB/booti UMS fallbacks, p1 FAT32 head, '
       'fixed BT configuration, CPU frequency/thermal and USB-NIC CDC-NCM wiring')
