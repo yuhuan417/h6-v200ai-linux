@@ -19,7 +19,7 @@
 
 - Linux `model="H6 V200-AI"`，首个 compatible=`custom,h6-v200ai`。
 - SDIO 50 MHz 单沿、4-bit、原 sunxi-mmc；eMMC 52 MHz；`WL_REG_ON` 为 `PD22`（`wifi-pwrseq`）；`brcmfmac` 配 `kso_enable=0`（保留 SR 寄存器初始化、禁用 KSO 睡眠且 `htclk(off)` 不写 `CHIPCLKCSR=0`，对齐 BSP `config_ap6335.txt` / `bcmdhd`）。
-- 蓝牙由 udev 直接加载（无需延迟或 `sdio-reset`），参数 `v200ai_speed=1500000 v200ai_no_sleep=1`，切速后等待 50 ms，8N2，禁用 `0xfc27` BT LPM 睡眠。
+- 蓝牙由 `/etc/modules-load.d/v200ai-hci-uart.conf` 提前加载（文件名严格排在 `v200ai-bt-crypto.conf` 的 `cmac` 与 `v200ai-crypto-rng.conf` 的 RNG 之后；无需 `bt-late` 黑名单或 `sdio-reset`），参数 `v200ai_speed=1500000 v200ai_no_sleep=1`，切速后等待 50 ms，8N2，禁用 `0xfc27` BT LPM 睡眠；`v200ai-wlan-ctl.sh` 的 `prep-ap` / `prep-sta` 通过同步 `hciconfig hci0 </dev/null` 等待 `hci0` 固件初始化完成后再拉起 WiFi，避免 BT `post-patch reset` 撞上活跃 SoftAP。
 - 保留 RNG、cmac、IOMMU、USB3 PHY、视频依赖及其加载顺序。
 - 保留 CPU 温控默认能力：`sun8i_thermal` → `v200ai_cpufreq` 的加载顺序，阈值只在 DTB，
   模块只降频不调压；不得为提频去掉上限或启用依赖 PMIC 的 DVFS。

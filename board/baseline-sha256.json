@@ -1,6 +1,6 @@
 {
   "/lib/firmware/brcm/BCM4335A0.hcd": "c80a5ee748dda3b1472ad28d8f0fb821408a41996ef57407127b0cc068527202",
-  "/lib/firmware/brcm/brcmfmac4335-sdio.bin": "eb0299af6c11bc7fd9e8200c693bc7441bacd691deb26344d53882ba5af36ba4",
+  "/lib/firmware/brcm/brcmfmac4335-sdio.bin": "d9fb35420872b23846a355fc56f2d60b44557d10071e41963c264caaf81fdee2",
   "/lib/firmware/brcm/brcmfmac4335-sdio.txt": "d3a354690b7c5d7888b7db499b66885c9fa86884ebd678c9ebfe2adcb4155e05",
   "/lib/modules/6.1.0-54-arm64/kernel/drivers/net/wireless/broadcom/brcm80211/brcmfmac/brcmfmac.ko": "ae6a61d97c08b7047f101af3f39b96f65b9364f5b680e880d952a9c12d698fc9",
   "/lib/modules/6.1.0-54-arm64/extra/v200ai_cpufreq.ko": "36850bfd2bd9dba4deb4df882732585b66b668859738442d163129f332911ee2",

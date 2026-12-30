@@ -13,7 +13,7 @@ Allwinner H6 / IT-LINK IT6335（BCM4335）主板的 Debian Linux 适配与维护
 | eMMC | 7.13 GiB，根分区 `/dev/mmcblk1p2`，原 sunxi-mmc 驱动 |
 | WiFi | brcmfmac，SDIO **50 MHz 单沿 / 4-bit / SD High Speed**，`WL_REG_ON=PD22`，`kso_enable=0` |
 | AP | 5 GHz ch149 / VHT80，SSID `v200ai`，地址 `192.168.50.1` |
-| 蓝牙 | UART1，**1.5 Mbps / 8N2**；先在 115200 下载补丁，切速后等待 50 ms |
+| 蓝牙 | UART1，**1.5 Mbps / 8N2**；经 `modules-load.d` 提前加载（115200 下载补丁，切速后等待 50 ms），`hostapd` 等待 `hci0` 初始化完成后再起 AP |
 | Type-C | MUSB，CDC-ACM 串口 `ttyGS0` + CDC-NCM 网络 `192.168.60.1` |
 | Type-A | DWC3 + H6 USB3 PHY + xHCI，历史 USB 存储枚举及读取已验证 |
 | Type-A USB 网卡 | Realtek RTL8156（`0bda:8156`）走 CDC-NCM 驱动成以太口；厂商模式 r8152 初始化失败，USB2 480 Mbps，以太吞吐未测 |
@@ -21,9 +21,10 @@ Allwinner H6 / IT-LINK IT6335（BCM4335）主板的 Debian Linux 适配与维护
 | CPU 频率/温控 | 外置 `v200ai_cpufreq` 只调时钟：480 / 720 / 816 / 888 MHz，上限不超过启动频率；85 °C 被动降频、100 °C critical |
 | locale | 默认 `C.UTF-8`，另提供 `en_US.UTF-8`，SSH 登录无 locale 警告 |
 
-2026-11-03 用户重启后再次核验：AP ENABLED、蓝牙实际 1500000、HCI/SDIO 错误计数 0、
-失败单元 0。Linux 启动耗时 **20.488 秒**，不含 Boot ROM / U-Boot。
-当前没有客户端吞吐复测；历史 AP iperf3 约 127/129 Mbps，仅供参考。
+2026-12-30 1 号板冷启动复验（2015 WiFi 固件 `6.30.171.24.64` + `kso_enable=0` + `PD22` + `build 0327` BT HCD）：
+AP ENABLED（ch149 VHT80）、蓝牙 `hci0 UP RUNNING`（实际 1500000）、`post-patch reset` 先于 `hostapd` 完成、
+HCI/SDIO 错误计数 0、失败单元 0、0 次 `sdio-reset`。Linux 启动耗时 **20.148 秒**，不含 Boot ROM / U-Boot。
+Windows 与手机首次冷启均一次直连 `v200ai` 并完成 4 次握手；历史 AP iperf3 约 127/129 Mbps，仅供参考。
 
 频率与温控是本板默认能力：`sun8i_thermal` 提供温区，`v200ai_cpufreq` 把 CPU 时钟注册成
 cooling device 接管 DTB 已有的阈值；因为 AXP805/806 供电未验证，只降频不调压，

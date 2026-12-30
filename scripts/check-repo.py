@@ -128,6 +128,17 @@ for obsolete in ('rootfs/etc/modprobe.d/zz-bt-late.conf',
                  'rootfs/etc/systemd/system/v200ai-bt-late.service',
                  'rootfs/usr/local/bin/v200ai-bt-late.sh'):
     assert not (root / obsolete).exists(), obsolete
+# hci_uart 提前加载必须排在 cmac 与 RNG 之后；prep-ap/prep-sta 须经同步 hciconfig 等 BT 就绪。
+assert 'v200ai-bt-crypto.conf' < 'v200ai-crypto-rng.conf' < 'v200ai-hci-uart.conf'
+hci_uart_load = [line.strip() for line in (root / 'rootfs/etc/modules-load.d/v200ai-hci-uart.conf').read_text().splitlines()
+                 if line.strip() and not line.lstrip().startswith('#')]
+assert hci_uart_load == ['hci_uart'], hci_uart_load
+wlan_ctl = (root / 'rootfs/usr/local/bin/v200ai-wlan-ctl.sh').read_text()
+assert 'wait_bt_ready()' in wlan_ctl and 'hciconfig hci0 </dev/null' in wlan_ctl
+assert 'btmgmt' not in wlan_ctl, 'btmgmt exits empty under systemd StandardInput=null'
+for fn in ('do_prep_ap()', 'do_prep_sta()'):
+    body = wlan_ctl.split(fn, 1)[1].split('\n}', 1)[0]
+    assert 'wait_bt_ready' in body, fn
 # CPU 温控默认能力：源码、加载顺序与内核选项三者必须同时成立。
 assert 'obj-m := v200ai_cpufreq.o' in (root / 'kernel/cpufreq/Makefile').read_text()
 cooling = (root / 'kernel/cpufreq/v200ai_cpufreq.c').read_text()

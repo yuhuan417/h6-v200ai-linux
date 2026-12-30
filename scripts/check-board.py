@@ -17,6 +17,9 @@ hciconfig hci0 | grep -q 'UP RUNNING'
 test "$(cat /sys/module/brcmfmac/parameters/kso_enable)" = N
 test "$(cat /sys/module/hci_uart/parameters/v200ai_speed)" = 1500000
 test "$(cat /sys/module/hci_uart/parameters/v200ai_no_sleep)" = Y
+grep -qx hci_uart /etc/modules-load.d/v200ai-hci-uart.conf
+grep -q wait_bt_ready /usr/local/bin/v200ai-wlan-ctl.sh
+sha256sum /lib/firmware/brcm/brcmfmac4335-sdio.bin | grep -q '^d9fb35420872b23846a355fc56f2d60b44557d10071e41963c264caaf81fdee2 '
 test -c /dev/video0
 test -d /sys/module/sun8i_thermal
 test -d /sys/module/v200ai_cpufreq
